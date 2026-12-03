@@ -1,43 +1,26 @@
 version: 2
 
 updates:
-  # 1. Maven dependencies (Kotlin, Paper/Spigot, Plugins)
   - package-ecosystem: "maven"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
-      time: "06:00"
-      timezone: "Europe/Berlin"
+      time: "10:00
+      timezone: "America/Chicago"
     open-pull-requests-limit: 10
     groups:
-      # Keep Kotlin stdlib, reflect, and maven-plugin in sync
+      # Updates ${kotlin.version} for both kotlin-stdlib and kotlin-maven-plugin in one PR
       kotlin:
         patterns:
           - "org.jetbrains.kotlin:*"
-          - "org.jetbrains.kotlinx:*"
-      # Group server APIs together
-      minecraft-api:
+      # Groups maven-compiler-plugin and maven-shade-plugin updates together
+      maven-plugins:
         patterns:
-          - "io.papermc.paper:*"
-          - "org.spigotmc:*"
-          - "net.kyori:*" # Adventure API (bundled in Paper, often shaded in Spigot)
+          - "org.apache.maven.plugins:*"
     ignore:
-      # Block both major AND minor updates so Dependabot doesn't jump Minecraft versions (e.g., 1.21.4 -> 1.21.5)
+      # Prevents Dependabot from jumping Minecraft game versions (e.g., 1.21.4 -> 1.21.5)
       - dependency-name: "io.papermc.paper:paper-api"
         update-types:
           - "version-update:semver-major"
           - "version-update:semver-minor"
-      - dependency-name: "org.spigotmc:spigot-api"
-        update-types:
-          - "version-update:semver-major"
-          - "version-update:semver-minor"
-
-  # 2. Keep your CI workflows (actions/checkout, setup-java, etc.) up to date
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
-      timezone: "Europe/Berlin"
