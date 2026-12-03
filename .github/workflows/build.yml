@@ -1,6 +1,8 @@
 name: Build Paper Plugin
 
 on:
+  schedule:
+    - cron: '*/15 * * * *'
   push:
     branches: [ main, master ]
   pull_request:
