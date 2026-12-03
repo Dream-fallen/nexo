@@ -1,0 +1,42 @@
+name: Bidirectional Sync (branch-master <-> branch-copilot)
+
+on:
+  push:
+    branches:
+      - branch-master
+      - branch-copilot
+
+permissions:
+  contents: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    # Optional: Prevents running if the commit was already made by this bot
+    if: github.actor != 'github-actions[bot]'
+    
+    steps:
+      - name: Determine source and target branches
+        id: vars
+        run: |
+          if [ "${{ github.ref_name }}" == "branch-master" ]; then
+            echo "source=branch-master" >> $GITHUB_OUTPUT
+            echo "target=branch-copilot" >> $GITHUB_OUTPUT
+          else
+            echo "source=branch-copilot" >> $GITHUB_OUTPUT
+            echo "target=branch-master" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Checkout target branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.vars.outputs.target }}
+          fetch-depth: 0
+
+      - name: Merge source into target
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin ${{ steps.vars.outputs.source }}
+          git merge origin/${{ steps.vars.outputs.source }} --no-edit
+          git push origin ${{ steps.vars.outputs.target }}
