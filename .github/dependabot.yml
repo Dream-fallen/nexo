@@ -1,1 +1,13 @@
-
+version: 2
+updates:
+  # Keeps your pom.xml dependencies (Paper/Spigot API, Kotlin, plugins) updated
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Optional: Ignore major Minecraft API jumps so you don't get breaking changes automatically
+    ignore:
+      - dependency-name: "io.papermc.paper:paper-api"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.spigotmc:spigot-api"
+        update-types: ["version-update:semver-major"]
