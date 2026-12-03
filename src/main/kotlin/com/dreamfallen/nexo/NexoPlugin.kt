@@ -45,8 +45,43 @@ class NexoPlugin : JavaPlugin(), Listener {
         interpreter = Interpreter(PaperBridge.createGlobals(logger), moduleRegistry)
 
         server.pluginManager.registerEvents(this, this)
-        reloadScripts()
-        logger.info("Nexo enabled.")
+        val scriptCount = reloadScripts()
+
+        printStartupBanner(scriptCount)
+    }
+
+    private fun printStartupBanner(scriptCount: Int) {
+        val version = pluginMeta.version
+        val cmdCount = interpreter.registeredCommands().size
+        val evtCount = interpreter.registeredEvents().size
+
+        // Dark blue (#0A2463) -> Light blue (#38BDF8) gradient background with bold white text
+        val badge = gradientBadge(
+            text = "  NEXO v$version  ",
+            startRgb = Triple(10, 36, 99),
+            endRgb = Triple(56, 189, 248)
+        )
+
+        logger.info("$badge \u001B[92mEnabled\u001B[0m \u001B[90m|\u001B[0m \u001B[97m$scriptCount\u001B[0m \u001B[37mscript(s)\u001B[0m \u001B[90m•\u001B[0m \u001B[97m$cmdCount\u001B[0m \u001B[37mcmd(s)\u001B[0m \u001B[90m•\u001B[0m \u001B[97m$evtCount\u001B[0m \u001B[37mevent(s)\u001B[0m")
+    }
+
+    private fun gradientBadge(
+        text: String,
+        startRgb: Triple<Int, Int, Int>,
+        endRgb: Triple<Int, Int, Int>
+    ): String {
+        val sb = StringBuilder("\u001B[1;97m") // Bold bright white foreground
+        val len = (text.length - 1).coerceAtLeast(1)
+        for (i in text.indices) {
+            val ratio = i.toDouble() / len
+            val r = (startRgb.first + (endRgb.first - startRgb.first) * ratio).toInt()
+            val g = (startRgb.second + (endRgb.second - startRgb.second) * ratio).toInt()
+            val b = (startRgb.third + (endRgb.third - startRgb.third) * ratio).toInt()
+            sb.append("\u001B[48;2;").append(r).append(';').append(g).append(';').append(b).append('m')
+            sb.append(text[i])
+        }
+        sb.append("\u001B[0m") // Reset colors
+        return sb.toString()
     }
 
     override fun onDisable() {
