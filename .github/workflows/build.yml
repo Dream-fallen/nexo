@@ -71,7 +71,7 @@ jobs:
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
           API_URL="https://papermc.io{{ matrix.mc_version }}/builds"
           
-          BUILD_JSON=$(curl -s -H "User-Agent: $USER_AGENT" "$API_URL" | jq -c 'first(.[] | select(.channel == "STABLE"))')
+          BUILD_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL" | jq -c 'first(.[] | select(.channel == "STABLE"))')
           BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id')
           DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
 
@@ -98,7 +98,7 @@ jobs:
         if: steps.cache-paper.outputs.cache-hit != 'true'
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
-          curl -s -H "User-Agent: $USER_AGENT" -o test-server/server.jar "${{ steps.paper-meta.outputs.download_url }}"
+          curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "${{ steps.paper-meta.outputs.download_url }}"
 
       - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
         run: |
