@@ -1,4 +1,4 @@
-name: Bidirectional Sync (branch-master <-> branch-copilot)
+name: Bidirectional Sync
 
 on:
   push:
