@@ -6,7 +6,7 @@ data class SourceLocation(val line: Int, val column: Int)
 data class Program(val statements: List<Statement>, val mode: LanguageMode, val sourceName: String)
 enum class LanguageMode { PYTHON, JAVASCRIPT }
 
-data class ScriptException(message: String, val location: SourceLocation? = null) : RuntimeException(
+class ScriptException(message: String, val location: SourceLocation? = null) : RuntimeException(
     if (location == null) message else "$message (${location.line}:${location.column})"
 )
 

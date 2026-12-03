@@ -1,1 +1,26 @@
+version: 2
 
+updates:
+  - package-ecosystem: "maven"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "10:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 10
+    groups:
+      # Updates ${kotlin.version} for both kotlin-stdlib and kotlin-maven-plugin in one PR
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin:*"
+      # Groups maven-compiler-plugin and maven-shade-plugin updates together
+      maven-plugins:
+        patterns:
+          - "org.apache.maven.plugins:*"
+    ignore:
+      # Prevents Dependabot from jumping Minecraft game versions (e.g., 1.21.4 -> 1.21.5)
+      - dependency-name: "io.papermc.paper:paper-api"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
