@@ -3,17 +3,20 @@ name: Build Paper Plugin
 on:
   workflow_dispatch:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '0 8,11,14,17 * * *'
+    - cron: '45 8,11,14 * * *'
+    - cron: '30 9,12,15,17 * * *'
+    - cron: '15 10,13,16 * * *'
+
+
   push:
     branches: [ main, master, branch-master ]
   pull_request:
     branches: [ main, master, branch-master ]
 
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,33 +31,6 @@ jobs:
       - name: Build with Maven
         run: mvn -B verify
 
-      - name: Test Plugin Load on Paper
-        run: |
-          mkdir -p test-server/plugins
-          cp target/*-1.0-SNAPSHOT.jar test-server/plugins/ 2>/dev/null || cp target/*.jar test-server/plugins/
-          rm -f test-server/plugins/original-*.jar test-server/plugins/*-sources.jar
-          
-          cd test-server
-          echo "eula=true" > eula.txt
-          
-          # Download the latest Paper 1.21.4 server jar dynamically
-          PAPER_BUILD=$(curl -s https://papermc.io | jq -r '.builds[-1]')
-          curl -o server.jar "https://papermc.io/builds/${PAPER_BUILD}/downloads/paper-1.21.4-${PAPER_BUILD}.jar"
-          
-          # Boot server, wait 25 seconds for plugins to load, then stop cleanly
-          (sleep 25; echo "stop") | java -Xms512M -Xmx1G -jar server.jar --nogui > server.log 2>&1
-          
-          # Print server logs to the GitHub Actions console
-          cat server.log
-          
-          # Fail the build if plugin.yml failed to load or threw an error
-          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/" server.log; then
-            echo "❌ Plugin failed to load!"
-            exit 1
-          fi
-          
-          echo "✅ Plugin loaded cleanly!"
-
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -64,3 +40,92 @@ jobs:
             !target/original-*.jar
             !target/*-sources.jar
           if-no-files-found: error
+
+  test-plugin:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mc_version: '1.21.4'
+            java_version: '21'
+          - mc_version: '26.3'
+            java_version: '25'
+
+    steps:
+      - name: Set up JDK ${{ matrix.java_version }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ matrix.java_version }}
+          distribution: 'temurin'
+
+      - name: Download Plugin Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: plugin-jar
+          path: test-server/plugins
+
+      - name: Fetch Latest Paper Build Metadata
+        id: paper-meta
+        run: |
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
+          API_URL="https://papermc.io{{ matrix.mc_version }}/builds"
+          
+          BUILD_JSON=$(curl -s -H "User-Agent: $USER_AGENT" "$API_URL" | jq -c 'first(.[] | select(.channel == "STABLE"))')
+          BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id')
+          DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
+
+          if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" == "null" ]; then
+            echo "❌ Failed to resolve Paper ${{ matrix.mc_version }} build!"
+            exit 1
+          fi
+
+          echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
+          echo "download_url=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Paper JAR & Patched Libraries
+        id: cache-paper
+        uses: actions/cache@v4
+        with:
+          path: |
+            test-server/server.jar
+            test-server/cache
+            test-server/libraries
+            test-server/versions
+          key: paper-${{ matrix.mc_version }}-build-${{ steps.paper-meta.outputs.build_id }}
+
+      - name: Download Paper Server JAR (on cache miss)
+        if: steps.cache-paper.outputs.cache-hit != 'true'
+        run: |
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
+          curl -s -H "User-Agent: $USER_AGENT" -o test-server/server.jar "${{ steps.paper-meta.outputs.download_url }}"
+
+      - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
+        run: |
+          cd test-server
+          echo "eula=true" > eula.txt
+
+          # Start server in background and stop as soon as startup finishes (or timeout at 45s)
+          mkfifo server_in
+          tail -f server_in | java -Xms512M -Xmx1G -jar server.jar --nogui > server.log 2>&1 &
+          SERVER_PID=$!
+
+          for i in {1..45}; do
+            if grep -q "Done (" server.log || ! kill -0 $SERVER_PID 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          echo "stop" > server_in
+          wait $SERVER_PID || true
+
+          cat server.log
+
+          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/" server.log; then
+            echo "❌ Plugin failed to load on Paper ${{ matrix.mc_version }}!"
+            exit 1
+          fi
+
+          echo "✅ Plugin loaded cleanly on Paper ${{ matrix.mc_version }}!"
