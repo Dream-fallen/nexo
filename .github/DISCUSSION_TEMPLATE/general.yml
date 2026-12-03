@@ -1,0 +1,38 @@
+title: ""
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Welcome to the **Nexo** discussions! Whether you're asking a question, sharing an idea, suggesting a built-in module, or showcasing a `.nx` script, use the fields below to give others context.
+
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      description: What best describes this discussion?
+      options:
+        - Question / Help
+        - Idea / Feature Suggestion
+        - Built-in Module / Addon Request
+        - Script Showcase / Feedback
+        - General Discussion
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Share your thoughts, question, or proposal clearly.
+      placeholder: What's on your mind?
+    validations:
+      required: true
+
+  - type: textarea
+    id: code_example
+    attributes:
+      label: Code or Syntax Example (Optional)
+      description: Include any relevant `.nx` snippets (`using py` or `using js`), error logs, or syntax mockups.
+      render: markdown
+    validations:
+      required: false
