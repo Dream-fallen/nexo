@@ -1,0 +1,44 @@
+name: New Issue
+description: Report a bug, suggest a feature, or request a built-in module for Nexo
+title: ""
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Issue Type
+      description: What are you opening this issue for?
+      options:
+        - Bug Report
+        - Feature / Syntax Request
+        - Built-in Module Request
+        - Performance / Bloat Cleanup
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Explain the problem, bug behavior, or proposed addition clearly.
+      placeholder: What happened, or what would you like to see added?
+    validations:
+      required: true
+
+  - type: textarea
+    id: example_or_repro
+    attributes:
+      label: Code Example / Steps to Reproduce (Optional)
+      description: Share a `.nx` snippet (`using py` or `using js`), error stacktrace, or steps to trigger the issue.
+      render: markdown
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: Server & Plugin Version (Optional)
+      description: Helpful for bugs (e.g., Paper 1.21.4, Nexo v0.1.0, Java 21).
+      placeholder: e.g., Paper 1.21.4 / Nexo main branch
+    validations:
+      required: false
