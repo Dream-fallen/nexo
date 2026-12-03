@@ -1,6 +1,6 @@
 name: New Issue
 description: Report a bug, suggest a feature, or request a built-in module for Nexo
-title: ""
+title: "Issue"
 body:
   - type: dropdown
     id: type
