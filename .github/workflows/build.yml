@@ -50,7 +50,7 @@ jobs:
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
           
-          RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://papermc.io")
+          RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
           
           if ! echo "$RESPONSE" | jq empty 2>/dev/null; then
             echo "❌ PaperMC API did not return valid JSON:"
@@ -100,10 +100,10 @@ jobs:
           MC_VERSION: ${{ matrix.mc_version }}
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
-          API_URL="https://papermc.io"
+          API_URL="https://papermc.io{MC_VERSION}/builds"
           
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
-          BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "STABLE")) // first(.[])')
+          BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "RECOMMENDED" or .channel == "STABLE")) // first(.[])')
           BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id')
           DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
 
