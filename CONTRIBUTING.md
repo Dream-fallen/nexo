@@ -22,7 +22,7 @@ If you have an idea for something such as a new module or core language feature:
 * Mention any potential conflicts with existing things
 ## Setup
 ### Prerequisites
-* JDK Java for 1.21.x or Java 25 for 26.x
+* Java 21 for 1.21.x or Java 25 for 26.x
 * Maven
 * Git
 * Local Paper test server
