@@ -8,6 +8,7 @@ import com.dreamfallen.nexo.runtime.interpreter.Interpreter
 import com.dreamfallen.nexo.runtime.interpreter.ModuleRegistry
 import com.dreamfallen.nexo.runtime.loader.ScriptLoader
 import io.papermc.paper.event.player.AsyncChatEvent
+import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.command.Command
@@ -32,6 +33,22 @@ class NexoPlugin : JavaPlugin(), Listener {
     private val moduleRegistry = ModuleRegistry()
     private val scheduledTasks = ArrayList<BukkitTask>()
     private val registeredDynamicCommands = HashSet<String>()
+    private val miniMessage = MiniMessage.miniMessage()
+
+    // ANSI 24-bit TrueColor Palette
+    private object Ansi {
+        const val RESET = "\u001B[0m"
+        const val BOLD = "\u001B[1m"
+        const val GRAY = "\u001B[38;2;100;116;139m"
+        const val LIGHT_GRAY = "\u001B[38;2;203;213;225m"
+        const val SKY_BLUE = "\u001B[38;2;56;189;248m"
+        const val CYAN_TEAL = "\u001B[38;2;45;212;191m"
+        const val EMERALD = "\u001B[38;2;52;211;153m"
+        const val VIOLET = "\u001B[38;2;167;139;250m"
+        const val PINK = "\u001B[38;2;244;114;182m"
+        const val AMBER = "\u001B[38;2;251;191;36m"
+        const val CORAL_RED = "\u001B[38;2;248;113;113m"
+    }
 
     override fun onEnable() {
         val scriptsDir = dataFolder.toPath().resolve("scripts")
@@ -54,40 +71,88 @@ class NexoPlugin : JavaPlugin(), Listener {
         val version = pluginMeta.version
         val cmdCount = interpreter.registeredCommands().size
         val evtCount = interpreter.registeredEvents().size
+        val schedCount = interpreter.registeredSchedules().size
 
-        // Dark blue (#0A2463) -> Light blue (#38BDF8) gradient background with bold white text
-        val badge = gradientBadge(
+        // Deep Indigo -> Electric Blue -> Cyan gradient badge
+        val nexoBadge = multiGradientBadge(
             text = "  NEXO v$version  ",
-            startRgb = Triple(10, 36, 99),
-            endRgb = Triple(56, 189, 248)
+            colors = listOf(
+                Triple(30, 27, 75),    // Deep Indigo (#1E1B4B)
+                Triple(3, 105, 161),   // Ocean Blue (#0369A1)
+                Triple(56, 189, 248)   // Sky Blue (#38BDF8)
+            )
         )
 
-        logger.info("$badge \u001B[92mEnabled\u001B[0m \u001B[90m|\u001B[0m \u001B[97m$scriptCount\u001B[0m \u001B[37mscript(s)\u001B[0m \u001B[90m•\u001B[0m \u001B[97m$cmdCount\u001B[0m \u001B[37mcmd(s)\u001B[0m \u001B[90m•\u001B[0m \u001B[97m$evtCount\u001B[0m \u001B[37mevent(s)\u001B[0m")
+        // Forest Emerald -> Bright Mint gradient badge
+        val enabledBadge = multiGradientBadge(
+            text = " ENABLED ",
+            colors = listOf(
+                Triple(6, 78, 59),     // Dark Emerald (#064E3B)
+                Triple(16, 185, 129),  // Emerald (#10B981)
+                Triple(52, 211, 153)   // Mint (#34D399)
+            )
+        )
+
+        logger.info(
+            "$nexoBadge $enabledBadge ${Ansi.GRAY}|${Ansi.RESET} " +
+            "${Ansi.BOLD}${Ansi.SKY_BLUE}$scriptCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}script(s)${Ansi.RESET} ${Ansi.GRAY}•${Ansi.RESET} " +
+            "${Ansi.BOLD}${Ansi.CYAN_TEAL}$cmdCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}cmd(s)${Ansi.RESET} ${Ansi.GRAY}•${Ansi.RESET} " +
+            "${Ansi.BOLD}${Ansi.VIOLET}$evtCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}event(s)${Ansi.RESET} ${Ansi.GRAY}•${Ansi.RESET} " +
+            "${Ansi.BOLD}${Ansi.PINK}$schedCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}task(s)${Ansi.RESET}"
+        )
     }
 
-    private fun gradientBadge(
+    private fun multiGradientBadge(
         text: String,
-        startRgb: Triple<Int, Int, Int>,
-        endRgb: Triple<Int, Int, Int>
+        colors: List<Triple<Int, Int, Int>>
     ): String {
         val sb = StringBuilder("\u001B[1;97m") // Bold bright white foreground
         val len = (text.length - 1).coerceAtLeast(1)
+        val segments = (colors.size - 1).coerceAtLeast(1)
+
         for (i in text.indices) {
-            val ratio = i.toDouble() / len
-            val r = (startRgb.first + (endRgb.first - startRgb.first) * ratio).toInt()
-            val g = (startRgb.second + (endRgb.second - startRgb.second) * ratio).toInt()
-            val b = (startRgb.third + (endRgb.third - startRgb.third) * ratio).toInt()
+            val globalRatio = i.toDouble() / len
+            val scaled = globalRatio * segments
+            val idx = scaled.toInt().coerceAtMost(segments - 1)
+            val localRatio = scaled - idx
+
+            val startRgb = colors[idx]
+            val endRgb = colors[(idx + 1).coerceAtMost(colors.lastIndex)]
+
+            val r = (startRgb.first + (endRgb.first - startRgb.first) * localRatio).toInt()
+            val g = (startRgb.second + (endRgb.second - startRgb.second) * localRatio).toInt()
+            val b = (startRgb.third + (endRgb.third - startRgb.third) * localRatio).toInt()
+
             sb.append("\u001B[48;2;").append(r).append(';').append(g).append(';').append(b).append('m')
             sb.append(text[i])
         }
-        sb.append("\u001B[0m") // Reset colors
+        sb.append(Ansi.RESET)
         return sb.toString()
     }
 
     override fun onDisable() {
         scheduledTasks.forEach { it.cancel() }
         scheduledTasks.clear()
-        logger.info("Nexo disabled.")
+
+        val nexoBadge = multiGradientBadge(
+            text = "  NEXO v${pluginMeta.version}  ",
+            colors = listOf(
+                Triple(30, 27, 75),
+                Triple(3, 105, 161),
+                Triple(56, 189, 248)
+            )
+        )
+
+        val disabledBadge = multiGradientBadge(
+            text = " DISABLED ",
+            colors = listOf(
+                Triple(127, 29, 29),   // Dark Crimson (#7F1D1D)
+                Triple(225, 29, 72),   // Rose Red (#E11D48)
+                Triple(251, 146, 60)   // Warm Orange (#FB923C)
+            )
+        )
+
+        logger.info("$nexoBadge $disabledBadge ${Ansi.GRAY}|${Ansi.RESET} ${Ansi.AMBER}All tasks cancelled and scripts unloaded.${Ansi.RESET}")
     }
 
     fun reloadScripts(): Int {
@@ -101,7 +166,7 @@ class NexoPlugin : JavaPlugin(), Listener {
             try {
                 interpreter.execute(program)
             } catch (e: Exception) {
-                logger.severe("Runtime error in '${program.sourceName}': ${e.message}")
+                logger.severe("${Ansi.CORAL_RED}Runtime error in '${Ansi.AMBER}${program.sourceName}${Ansi.CORAL_RED}': ${e.message}${Ansi.RESET}")
             }
         }
 
@@ -142,7 +207,7 @@ class NexoPlugin : JavaPlugin(), Listener {
                             interpreter.dispatchCommand(name, wrappedSender, args.toList())
                         } catch (e: Exception) {
                             sender.sendMessage(PaperBridge.colorize("&cScript error: ${e.message}"))
-                            logger.severe("Error executing /$name: ${e.message}")
+                            logger.severe("${Ansi.CORAL_RED}Error executing /$name: ${e.message}${Ansi.RESET}")
                         }
                         return true
                     }
@@ -156,7 +221,7 @@ class NexoPlugin : JavaPlugin(), Listener {
         for (schedule in interpreter.registeredSchedules()) {
             val ticks = parseIntervalTicks(schedule.interval)
             if (ticks <= 0L) {
-                logger.warning("Invalid @every interval: ${schedule.interval}")
+                logger.warning("${Ansi.AMBER}Invalid @every interval: ${Ansi.PINK}${schedule.interval}${Ansi.RESET}")
                 continue
             }
             val scheduleName = "_schedule${schedule.hashCode()}"
@@ -164,7 +229,7 @@ class NexoPlugin : JavaPlugin(), Listener {
                 try {
                     interpreter.dispatch(scheduleName, null)
                 } catch (e: Exception) {
-                    logger.severe("Schedule execution error: ${e.message}")
+                    logger.severe("${Ansi.CORAL_RED}Schedule execution error: ${e.message}${Ansi.RESET}")
                 }
             }, ticks, ticks)
             scheduledTasks += task
@@ -174,97 +239,98 @@ class NexoPlugin : JavaPlugin(), Listener {
     private fun parseIntervalTicks(raw: Any?): Long {
         if (raw is Number) return raw.toLong()
         val str = raw?.toString()?.trim()?.lowercase() ?: return -1L
-        val parts = str.split(" ", limit = 2)
-        val num = parts[0].toLongOrNull() ?: return -1L
-        val unit = parts.getOrNull(1) ?: "ticks"
-        return when {
-            unit.startsWith("tick") -> num
-            unit.startsWith("sec") -> num * 20L
-            unit.startsWith("min") -> num * 20L * 60L
-            unit.startsWith("hour") -> num * 20L * 3600L
-            else -> -1L
-        }
-    }
-
-    override fun onCommand(
-        sender: CommandSender,
-        command: Command,
-        label: String,
-        args: Array<String>
-    ): Boolean {
-        if (command.name.equals("nexo", ignoreCase = true)) {
-            when (args.firstOrNull()?.lowercase()) {
-                "reload" -> {
-                    val count = reloadScripts()
-                    sender.sendMessage(PaperBridge.colorize("&aReloaded $count Nexo script(s)."))
-                }
-                "list" -> {
-                    val cmds = interpreter.registeredCommands().keys.joinToString(" , ").ifEmpty { "none" }
-                    val evts = interpreter.registeredEvents().joinToString(", ").ifEmpty { "none" }
-                    sender.sendMessage(PaperBridge.colorize("&bEvents: &f$evts &7| &bCommands: &f$cmds"))
-                }
-                else -> sender.sendMessage(PaperBridge.colorize("&eUsage: /nexo <reload|list>"))
-            }
-            return true
-        }
-        return false
-    }
-
-    private fun safeDispatch(eventName: String, wrapper: EventWrapper) {
-        try {
-            interpreter.dispatch(eventName, wrapper)
-        } catch (e: Exception) {
-            logger.severe("Error handling event '$eventName': ${e.message}")
-        }
-    }
-
-    @EventHandler
-    fun onJoin(e: PlayerJoinEvent) = safeDispatch("player_join", EventWrapper(e))
-
-    @EventHandler
-    fun onQuit(e: PlayerQuitEvent) = safeDispatch("player_quit", EventWrapper(e))
-
-    @EventHandler
-    fun onChat(e: AsyncChatEvent) {
-        val msg = PlainTextComponentSerializer.plainText().serialize(e.message())
-        safeDispatch(
-            "player_chat",
-            EventWrapper(e, mapOf("player" to PlayerWrapper(e.player), "message" to msg))
-        )
-    }
-
-    @EventHandler
-    fun onBreak(e: BlockBreakEvent) {
-        safeDispatch("block_break", EventWrapper(e, mapOf("player" to PlayerWrapper(e.player))))
-    }
-
-    @EventHandler
-    fun onPlace(e: BlockPlaceEvent) {
-        safeDispatch("block_place", EventWrapper(e, mapOf("player" to PlayerWrapper(e.player))))
-    }
-
-    @EventHandler
-    fun onInteract(e: PlayerInteractEvent) {
-        safeDispatch("player_interact", EventWrapper(e))
-    }
-
-    @EventHandler
-    fun onDeath(e: PlayerDeathEvent) {
-        safeDispatch("player_death", EventWrapper(e, mapOf("player" to PlayerWrapper(e.entity))))
-    }
-
-    private fun writeDefaultExample(path: java.nio.file.Path) {
-        Files.writeString(
-            path,
-            """
-            using py
-            require(skbee)
-            @event("player_join")
-            def on_join(event):
-                player = event.player
-                player.send_message(f"&aWelcome to the server, {player.name}!")
-                player.give(item("diamond_sword", amount=1))
-            """.trimIndent()
-        )
-    }
+val parts = str.split(" ", limit = 2)
+val num = parts[0].toLongOrNull() ?: return -1L
+val unit = parts.getOrNull(1) ?: "ticks"
+return when {
+unit.startsWith("tick") -> num
+unit.startsWith("sec") -> num * 20L
+unit.startsWith("min") -> num * 20L * 60L
+unit.startsWith("hour") -> num * 20L * 3600L
+else -> -1L
+}
+}
+override fun onCommand(
+sender: CommandSender,
+command: Command,
+label: String,
+args: Array
+): Boolean {
+if (command.name.equals("nexo", ignoreCase = true)) {
+val prefix = "gradient:#38BDF8:#A78BFANEXO <dark_gray>»</dark_gray>"
+when (args.firstOrNull()?.lowercase()) {
+"reload" -> {
+val count = reloadScripts()
+sender.sendMessage(
+miniMessage.deserialize("$prefix color:#34D399Reloaded color:#38BDF8$count script(s).")
+)
+}
+"list" -> {
+val cmds = interpreter.registeredCommands().keys
+.joinToString(", ") { "color:#2DD4BF/$it" }
+.ifEmpty { "<dark_gray>none</dark_gray>" }
+val evts = interpreter.registeredEvents()
+.joinToString(", ") { "color:#A78BFA$it" }
+.ifEmpty { "<dark_gray>none</dark_gray>" }
+sender.sendMessage(
+miniMessage.deserialize("$prefix color:#38BDF8Events: $evts <dark_gray>|</dark_gray> color:#2DD4BFCommands: $cmds")
+)
+}
+else -> sender.sendMessage(
+miniMessage.deserialize("$prefix color:#FBBF24Usage: color:#38BDF8/nexo <color:#34D399reload|color:#A78BFAlist>")
+)
+}
+return true
+}
+return false
+}
+private fun safeDispatch(eventName: String, wrapper: EventWrapper) {
+try {
+interpreter.dispatch(eventName, wrapper)
+} catch (e: Exception) {
+logger.severe("${Ansi.CORAL_RED}Error handling event '${Ansi.VIOLET}$eventName${Ansi.CORAL_RED}': ${e.message}${Ansi.RESET}")
+}
+}
+@EventHandler
+fun onJoin(e: PlayerJoinEvent) = safeDispatch("player_join", EventWrapper(e))
+@EventHandler
+fun onQuit(e: PlayerQuitEvent) = safeDispatch("player_quit", EventWrapper(e))
+@EventHandler
+fun onChat(e: AsyncChatEvent) {
+val msg = PlainTextComponentSerializer.plainText().serialize(e.message())
+safeDispatch(
+"player_chat",
+EventWrapper(e, mapOf("player" to PlayerWrapper(e.player), "message" to msg))
+)
+}
+@EventHandler
+fun onBreak(e: BlockBreakEvent) {
+safeDispatch("block_break", EventWrapper(e, mapOf("player" to PlayerWrapper(e.player))))
+}
+@EventHandler
+fun onPlace(e: BlockPlaceEvent) {
+safeDispatch("block_place", EventWrapper(e, mapOf("player" to PlayerWrapper(e.player))))
+}
+@EventHandler
+fun onInteract(e: PlayerInteractEvent) {
+safeDispatch("player_interact", EventWrapper(e))
+}
+@EventHandler
+fun onDeath(e: PlayerDeathEvent) {
+safeDispatch("player_death", EventWrapper(e, mapOf("player" to PlayerWrapper(e.entity))))
+}
+private fun writeDefaultExample(path: java.nio.file.Path) {
+Files.writeString(
+path,
+"""
+using py
+require(skbee)
+@event("player_join")
+def on_join(event):
+player = event.player
+player.send_message(f"&aWelcome to the server, {player.name}!")
+player.give(item("diamond_sword", amount=1))
+""".trimIndent()
+)
+}
 }
