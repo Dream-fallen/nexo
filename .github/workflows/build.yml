@@ -27,7 +27,7 @@ jobs:
       - name: Build with Maven
         run: mvn -B verify
 
-      - name: Upload Build Artifact
+      - name: Up Build Artifact
         uses: actions/upload-artifact@v7
         with:
           name: plugin-jar
@@ -143,24 +143,64 @@ jobs:
           echo "eula=true" > eula.txt
 
           mkfifo server_in
-          tail -f server_in | java -Xms512M -Xmx1G -jar server.jar --nogui > server.log 2>&1 &
+          sleep infinity > server_in &
+          KEEPER_PID=$!
+
+          java -Xms512M -Xmx1G -jar server.jar --nogui < server_in > server.log 2>&1 &
           SERVER_PID=$!
 
-          for i in {1..45}; do
-            if grep -q "Done (" server.log || ! kill -0 $SERVER_PID 2>/dev/null; then
+          # 1. Wait for Paper to finish booting
+          STARTED=false
+          for i in {1..60}; do
+            if grep -q "Done (" server.log; then
+              STARTED=true
+              break
+            fi
+            if ! kill -0 $SERVER_PID 2>/dev/null; then
               break
             fi
             sleep 1
           done
 
-          echo "stop" > server_in
-          wait $SERVER_PID || true
-
-          cat server.log
-
-          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/" server.log; then
-            echo "❌ Plugin failed to load on Paper $MC_VERSION!"
+          if [ "$STARTED" != "true" ]; then
+            cat server.log
+            echo "❌ Server crashed or timed out on Paper $MC_VERSION!"
+            kill $KEEPER_PID 2>/dev/null || true
             exit 1
           fi
 
-          echo "✅ Plugin loaded cleanly on Paper $MC_VERSION!"
+          # 2. Exercise Nexo's command executor and reload pipeline
+          echo "nexo list" > server_in
+          echo "nexo reload" > server_in
+          sleep 2
+
+          # 3. Stop server cleanly
+          echo "stop" > server_in
+          wait $SERVER_PID || true
+          kill $KEEPER_PID 2>/dev/null || true
+
+          cat server.log
+
+          # 4. Assert no errors and verify Nexo actually executed commands
+          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception" server.log; then
+            echo "❌ Errors or exceptions detected on Paper $MC_VERSION!"
+            exit 1
+          fi
+
+          if ! grep -q "Enabling Nexo" server.log; then
+            echo "❌ Nexo never ran onEnable()!"
+            exit 1
+          fi
+
+          if grep -q "Unknown or incomplete command" server.log; then
+            echo "❌ /nexo command failed to register!"
+            exit 1
+          fi
+
+          # Verify Nexo's data folder was created on startup
+          if [ ! -d "plugins/Nexo" ]; then
+            echo "❌ plugins/Nexo directory was not initialized!"
+            exit 1
+          fi
+
+          echo "✅ Nexo enabled, initialized its folder, and handled /nexo commands on Paper $MC_VERSION!"
