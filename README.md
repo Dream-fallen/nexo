@@ -6,13 +6,13 @@
 
 **Note: Not to be confused with [the premium plugin that uses YAML.](http://nexomc.com/)**
 
-**Nexo** is a modern scripting plugin for Minecraft servers, based off of [Skript.](https://github.com/skriptlang/skript) Nexo lets server staff write server logic using familiar **Python** or **JavaScript** syntax, while keeping the things that Skript is well known for.
+**Nexo** is a modern scripting plugin for Minecraft servers, based off of [Skript.](https://github.com/skriptlang/skript) Nexo lets server staff write server logic using familiar **Python** or **JavaScript** syntax, but will keep the things that Skript is well known for.
 
 ### Design
 * **Not Backwards Compatible:** Nexo is a ground-up redesign and does NOT support `.sk` files.
-* **Minimal Bloat:** Redundant or otherwise niche Skript expressions, events, effects (e.g., `[the] (duplicat(e|ing|ion)|clon(e|ing)) cool[ ]down [time] [of %living entities%]`, `[on] bat toggle sleep`, `make [the] brewing stand consume [its|the] fuel`) are removed from vanilla Nexo to keep the language fast.
-* **Built-In Addon Ecosystem:** Popular addons are reimagined as first-party modules with Nexo syntax.
-[Skellett](https://docs.skunity.com/syntax/search/addon:skellett), [SkQuery](https://docs.skunity.com/syntax/search/addon:skquery), [skRayFall](https://docs.skunity.com/syntax/search/addon:skrayfall), [TuSKe](https://docs.skunity.com/syntax/search/addon:tuske), [SkBee](https://docs.skunity.com/syntax/search/addon:skbee) are here, [and you can suggest more.](https://github.com/Dream-fallen/nexo/issues)
+* **Minimal Bloat:** Redundant or otherwise niche Skript expressions, events, effects (e.g., `[the] (duplicat(e|ing|ion)|clon(e|ing)) cool[ ]down [time] [of %living entities%]`, `[on] bat toggle sleep`, `make [the] brewing stand consume [its|the] fuel`) will be removed from vanilla Nexo to keep the language fast.
+* **Built-In Addon Ecosystem:** Popular addons will be reimagined as first-party modules with Nexo syntax.
+[Skellett](https://docs.skunity.com/syntax/search/addon:skellett), [SkQuery](https://docs.skunity.com/syntax/search/addon:skquery), [skRayFall](https://docs.skunity.com/syntax/search/addon:skrayfall), [TuSKe](https://docs.skunity.com/syntax/search/addon:tuske), [SkBee](https://docs.skunity.com/syntax/search/addon:skbee) will be here, [and you can suggest more.](https://github.com/Dream-fallen/nexo/issues)
 
 ---
 
@@ -52,7 +52,7 @@ event("player_join", (e) => {
 
 ## Module & Addon System
 
-In Nexo, addons are treated as modular libraries rather than global syntax dumps. You import them at the top of your script using `require()`.
+In Nexo, addons will be treated as modular libraries rather than global syntax dumps. You import them at the top of your script using `require()`.
 
 ### Planned Built-In Modules
 Nexo will feature custom, syntax-unified versions of classic Skript addons:
@@ -74,7 +74,8 @@ require(skellett)
 ```javascript
 require(tuske) with alias ske
 
-// Usage example:
+// Usage example
+// // Equivalent to: format gui slot 0, 1, 2, 3, 4 of {_players::*} with diamond named "Click Me" to run using right click
 ske.createGui({
   slots:,
   players: [player1, player2],
