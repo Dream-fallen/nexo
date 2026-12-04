@@ -60,6 +60,13 @@ Nexo will feature custom, syntax-unified versions of classic Skript addons:
 * **TuSKe** (`tuske`)
 * **SkBee** (`skbee`)
 
+Nexo will also feature standardized modules for additional things such as more math functions:
+* **Math** (`math`)
+* **Text** (`string`)
+* **Entities** (`player`)
+* **Menus** (`gui`)
+* **Messaging** (`chat`)
+
 ### Conflict Resolution: Aliases vs. Priorities
 To prevent syntax collisions between modules, Nexo enforces two mutually exclusive import rules: **Aliases** or **Priorities**. You may use one or the other per module, never both.
 
@@ -70,10 +77,16 @@ require(skellett)
 
 #### 2. Namespaced Import (`with alias`)
 ```javascript
-require(skquery) with alias query
+require(tuske) with alias ske
 
 // Usage example:
-query.openGui(player, "Server Menu", 3)
+ske.createGui({
+  slots:,
+  players: [player1, player2],
+  item: { type: "DIAMOND", name: "Click Me" },
+  clickAction: "RIGHT_CLICK",
+  onRun: (player) => console.log(`${player.name} clicked!`)
+});
 ```
 
 #### 3. Priority Import (`with priority`)
