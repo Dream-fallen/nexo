@@ -26,16 +26,16 @@ import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.scheduler.BukkitTask
 import java.nio.file.Files
+import java.nio.file.Path
 
 class NexoPlugin : JavaPlugin(), Listener {
     private lateinit var loader: ScriptLoader
     private lateinit var interpreter: Interpreter
     private val moduleRegistry = ModuleRegistry()
-    private val scheduledTasks = ArrayList<BukkitTask>()
-    private val registeredDynamicCommands = HashSet<String>()
+    private val scheduledTasks = mutableListOf<BukkitTask>()
+    private val registeredDynamicCommands = mutableSetOf<String>()
     private val miniMessage = MiniMessage.miniMessage()
 
-    // ANSI 24-bit TrueColor Palette
     private object Ansi {
         const val RESET = "\u001B[0m"
         const val BOLD = "\u001B[1m"
@@ -52,18 +52,20 @@ class NexoPlugin : JavaPlugin(), Listener {
 
     override fun onEnable() {
         val scriptsDir = dataFolder.toPath().resolve("scripts")
+
         if (!Files.exists(scriptsDir)) {
             Files.createDirectories(scriptsDir)
             writeDefaultExample(scriptsDir.resolve("welcome.nx"))
         }
 
         registerBuiltInModules()
+
         loader = ScriptLoader(scriptsDir, logger)
         interpreter = Interpreter(PaperBridge.createGlobals(logger), moduleRegistry)
 
         server.pluginManager.registerEvents(this, this)
-        val scriptCount = reloadScripts()
 
+        val scriptCount = reloadScripts()
         printStartupBanner(scriptCount)
     }
 
@@ -73,32 +75,33 @@ class NexoPlugin : JavaPlugin(), Listener {
         val evtCount = interpreter.registeredEvents().size
         val schedCount = interpreter.registeredSchedules().size
 
-        // Deep Indigo -> Electric Blue -> Cyan gradient badge
         val nexoBadge = multiGradientBadge(
             text = "  NEXO v$version  ",
             colors = listOf(
-                Triple(30, 27, 75),    // Deep Indigo (#1E1B4B)
-                Triple(3, 105, 161),   // Ocean Blue (#0369A1)
-                Triple(56, 189, 248)   // Sky Blue (#38BDF8)
+                Triple(30, 27, 75),
+                Triple(3, 105, 161),
+                Triple(56, 189, 248)
             )
         )
 
-        // Forest Emerald -> Bright Mint gradient badge
         val enabledBadge = multiGradientBadge(
             text = " ENABLED ",
             colors = listOf(
-                Triple(6, 78, 59),     // Dark Emerald (#064E3B)
-                Triple(16, 185, 129),  // Emerald (#10B981)
-                Triple(52, 211, 153)   // Mint (#34D399)
+                Triple(6, 78, 59),
+                Triple(16, 185, 129),
+                Triple(52, 211, 153)
             )
         )
 
         logger.info(
             "$nexoBadge $enabledBadge ${Ansi.GRAY}|${Ansi.RESET} " +
-            "${Ansi.BOLD}${Ansi.SKY_BLUE}$scriptCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}script(s)${Ansi.RESET} ${Ansi.GRAY}•${Ansi.RESET} " +
-            "${Ansi.BOLD}${Ansi.CYAN_TEAL}$cmdCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}cmd(s)${Ansi.RESET} ${Ansi.GRAY}•${Ansi.RESET} " +
-            "${Ansi.BOLD}${Ansi.VIOLET}$evtCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}event(s)${Ansi.RESET} ${Ansi.GRAY}•${Ansi.RESET} " +
-            "${Ansi.BOLD}${Ansi.PINK}$schedCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}task(s)${Ansi.RESET}"
+                "${Ansi.BOLD}${Ansi.SKY_BLUE}$scriptCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}script(s)${Ansi.RESET} " +
+                "${Ansi.GRAY}•${Ansi.RESET} " +
+                "${Ansi.BOLD}${Ansi.CYAN_TEAL}$cmdCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}cmd(s)${Ansi.RESET} " +
+                "${Ansi.GRAY}•${Ansi.RESET} " +
+                "${Ansi.BOLD}${Ansi.VIOLET}$evtCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}event(s)${Ansi.RESET} " +
+                "${Ansi.GRAY}•${Ansi.RESET} " +
+                "${Ansi.BOLD}${Ansi.PINK}$schedCount${Ansi.RESET} ${Ansi.LIGHT_GRAY}task(s)${Ansi.RESET}"
         )
     }
 
@@ -106,7 +109,7 @@ class NexoPlugin : JavaPlugin(), Listener {
         text: String,
         colors: List<Triple<Int, Int, Int>>
     ): String {
-        val sb = StringBuilder("\u001B[1;97m") // Bold bright white foreground
+        val sb = StringBuilder("\u001B[1;97m")
         val len = (text.length - 1).coerceAtLeast(1)
         val segments = (colors.size - 1).coerceAtLeast(1)
 
@@ -123,15 +126,19 @@ class NexoPlugin : JavaPlugin(), Listener {
             val g = (startRgb.second + (endRgb.second - startRgb.second) * localRatio).toInt()
             val b = (startRgb.third + (endRgb.third - startRgb.third) * localRatio).toInt()
 
-            sb.append("\u001B[48;2;").append(r).append(';').append(g).append(';').append(b).append('m')
+            sb.append("\u001B[48;2;")
+                .append(r).append(';')
+                .append(g).append(';')
+                .append(b).append('m')
             sb.append(text[i])
         }
+
         sb.append(Ansi.RESET)
         return sb.toString()
     }
 
     override fun onDisable() {
-        scheduledTasks.forEach { it.cancel() }
+        scheduledTasks.forEach(BukkitTask::cancel)
         scheduledTasks.clear()
 
         val nexoBadge = multiGradientBadge(
@@ -146,191 +153,302 @@ class NexoPlugin : JavaPlugin(), Listener {
         val disabledBadge = multiGradientBadge(
             text = " DISABLED ",
             colors = listOf(
-                Triple(127, 29, 29),   // Dark Crimson (#7F1D1D)
-                Triple(225, 29, 72),   // Rose Red (#E11D48)
-                Triple(251, 146, 60)   // Warm Orange (#FB923C)
+                Triple(127, 29, 29),
+                Triple(225, 29, 72),
+                Triple(251, 146, 60)
             )
         )
 
-        logger.info("$nexoBadge $disabledBadge ${Ansi.GRAY}|${Ansi.RESET} ${Ansi.AMBER}All tasks cancelled and scripts unloaded.${Ansi.RESET}")
+        logger.info(
+            "$nexoBadge $disabledBadge ${Ansi.GRAY}|${Ansi.RESET} " +
+                "${Ansi.AMBER}All tasks cancelled and scripts unloaded.${Ansi.RESET}"
+        )
     }
 
     fun reloadScripts(): Int {
-        scheduledTasks.forEach { it.cancel() }
+        scheduledTasks.forEach(BukkitTask::cancel)
         scheduledTasks.clear()
+
         interpreter.clearRegistrations()
         loader.invalidate()
 
         val programs = loader.loadAll()
+
         for (program in programs) {
             try {
                 interpreter.execute(program)
             } catch (e: Exception) {
-                logger.severe("${Ansi.CORAL_RED}Runtime error in '${Ansi.AMBER}${program.sourceName}${Ansi.CORAL_RED}': ${e.message}${Ansi.RESET}")
+                logger.severe(
+                    "${Ansi.CORAL_RED}Runtime error in '${Ansi.AMBER}" +
+                        "${program.sourceName}${Ansi.CORAL_RED}': " +
+                        "${e.message}${Ansi.RESET}"
+                )
             }
         }
 
         syncDynamicCommands()
         syncSchedules()
+
         return programs.size
     }
 
     private fun registerBuiltInModules() {
-        listOf("skbee", "skquery", "skellett", "skrayfall", "tuske").forEach { modName ->
-            moduleRegistry.register(ModuleRegistry.NexoModule(modName, emptyMap()))
+        listOf("skbee", "skquery", "skellett", "skrayfall", "tuske").forEach { moduleName ->
+            moduleRegistry.register(
+                ModuleRegistry.NexoModule(moduleName, emptyMap())
+            )
         }
     }
 
     private fun syncDynamicCommands() {
         val commandMap = server.commandMap
+
         for ((name, cmdData) in interpreter.registeredCommands()) {
-            if (registeredDynamicCommands.add(name.lowercase())) {
-                val bukkitCmd = object : BukkitCommand(name) {
-                    init {
-                        description = cmdData.options["description"]?.toString()
-                            ?: "Nexo script command"
-                        usageMessage = cmdData.options["usage"]?.toString() ?: "/$name"
-                        permission = cmdData.options["permission"]?.toString()
+            if (!registeredDynamicCommands.add(name.lowercase())) {
+                continue
+            }
+
+            val bukkitCommand = object : BukkitCommand(name) {
+                init {
+                    description = cmdData.options["description"]?.toString()
+                        ?: "Nexo script command"
+                    usageMessage = cmdData.options["usage"]?.toString() ?: "/$name"
+                    permission = cmdData.options["permission"]?.toString()
+                }
+
+                override fun execute(
+                    sender: CommandSender,
+                    commandLabel: String,
+                    args: Array<String>
+                ): Boolean {
+                    val wrappedSender = if (sender is Player) {
+                        PlayerWrapper(sender)
+                    } else {
+                        SenderWrapper(sender)
                     }
 
-                    override fun execute(
-                        sender: CommandSender,
-                        commandLabel: String,
-                        args: Array<String>
-                    ): Boolean {
-                        val wrappedSender = if (sender is Player) {
-                            PlayerWrapper(sender)
-                        } else {
-                            SenderWrapper(sender)
-                        }
-                        try {
-                            interpreter.dispatchCommand(name, wrappedSender, args.toList())
-                        } catch (e: Exception) {
-                            sender.sendMessage(PaperBridge.colorize("&cScript error: ${e.message}"))
-                            logger.severe("${Ansi.CORAL_RED}Error executing /$name: ${e.message}${Ansi.RESET}")
-                        }
-                        return true
+                    try {
+                        interpreter.dispatchCommand(
+                            name,
+                            wrappedSender,
+                            args.toList()
+                        )
+                    } catch (e: Exception) {
+                        sender.sendMessage(
+                            PaperBridge.colorize("&cScript error: ${e.message}")
+                        )
+                        logger.severe(
+                            "${Ansi.CORAL_RED}Error executing /$name: " +
+                                "${e.message}${Ansi.RESET}"
+                        )
                     }
+
+                    return true
                 }
-                commandMap.register("nexo", bukkitCmd)
             }
+
+            commandMap.register("nexo", bukkitCommand)
         }
     }
 
     private fun syncSchedules() {
         for (schedule in interpreter.registeredSchedules()) {
             val ticks = parseIntervalTicks(schedule.interval)
+
             if (ticks <= 0L) {
-                logger.warning("${Ansi.AMBER}Invalid @every interval: ${Ansi.PINK}${schedule.interval}${Ansi.RESET}")
+                logger.warning(
+                    "${Ansi.AMBER}Invalid @every interval: " +
+                        "${Ansi.PINK}${schedule.interval}${Ansi.RESET}"
+                )
                 continue
             }
+
             val scheduleName = "_schedule${schedule.hashCode()}"
-            val task = Bukkit.getScheduler().runTaskTimer(this, Runnable {
-                try {
-                    interpreter.dispatch(scheduleName, null)
-                } catch (e: Exception) {
-                    logger.severe("${Ansi.CORAL_RED}Schedule execution error: ${e.message}${Ansi.RESET}")
-                }
-            }, ticks, ticks)
+
+            val task = Bukkit.getScheduler().runTaskTimer(
+                this,
+                Runnable {
+                    try {
+                        interpreter.dispatch(scheduleName, null)
+                    } catch (e: Exception) {
+                        logger.severe(
+                            "${Ansi.CORAL_RED}Schedule execution error: " +
+                                "${e.message}${Ansi.RESET}"
+                        )
+                    }
+                },
+                ticks,
+                ticks
+            )
+
             scheduledTasks += task
         }
     }
 
     private fun parseIntervalTicks(raw: Any?): Long {
-        if (raw is Number) return raw.toLong()
+        if (raw is Number) {
+            return raw.toLong()
+        }
+
         val str = raw?.toString()?.trim()?.lowercase() ?: return -1L
-val parts = str.split(" ", limit = 2)
-val num = parts[0].toLongOrNull() ?: return -1L
-val unit = parts.getOrNull(1) ?: "ticks"
-return when {
-unit.startsWith("tick") -> num
-unit.startsWith("sec") -> num * 20L
-unit.startsWith("min") -> num * 20L * 60L
-unit.startsWith("hour") -> num * 20L * 3600L
-else -> -1L
-}
-}
-override fun onCommand(
-sender: CommandSender,
-command: Command,
-label: String,
-args: Array
-): Boolean {
-if (command.name.equals("nexo", ignoreCase = true)) {
-val prefix = "gradient:#38BDF8:#A78BFANEXO <dark_gray>»</dark_gray>"
-when (args.firstOrNull()?.lowercase()) {
-"reload" -> {
-val count = reloadScripts()
-sender.sendMessage(
-miniMessage.deserialize("$prefix color:#34D399Reloaded color:#38BDF8$count script(s).")
-)
-}
-"list" -> {
-val cmds = interpreter.registeredCommands().keys
-.joinToString(", ") { "color:#2DD4BF/$it" }
-.ifEmpty { "<dark_gray>none</dark_gray>" }
-val evts = interpreter.registeredEvents()
-.joinToString(", ") { "color:#A78BFA$it" }
-.ifEmpty { "<dark_gray>none</dark_gray>" }
-sender.sendMessage(
-miniMessage.deserialize("$prefix color:#38BDF8Events: $evts <dark_gray>|</dark_gray> color:#2DD4BFCommands: $cmds")
-)
-}
-else -> sender.sendMessage(
-miniMessage.deserialize("$prefix color:#FBBF24Usage: color:#38BDF8/nexo <color:#34D399reload|color:#A78BFAlist>")
-)
-}
-return true
-}
-return false
-}
-private fun safeDispatch(eventName: String, wrapper: EventWrapper) {
-try {
-interpreter.dispatch(eventName, wrapper)
-} catch (e: Exception) {
-logger.severe("${Ansi.CORAL_RED}Error handling event '${Ansi.VIOLET}$eventName${Ansi.CORAL_RED}': ${e.message}${Ansi.RESET}")
-}
-}
-@EventHandler
-fun onJoin(e: PlayerJoinEvent) = safeDispatch("player_join", EventWrapper(e))
-@EventHandler
-fun onQuit(e: PlayerQuitEvent) = safeDispatch("player_quit", EventWrapper(e))
-@EventHandler
-fun onChat(e: AsyncChatEvent) {
-val msg = PlainTextComponentSerializer.plainText().serialize(e.message())
-safeDispatch(
-"player_chat",
-EventWrapper(e, mapOf("player" to PlayerWrapper(e.player), "message" to msg))
-)
-}
-@EventHandler
-fun onBreak(e: BlockBreakEvent) {
-safeDispatch("block_break", EventWrapper(e, mapOf("player" to PlayerWrapper(e.player))))
-}
-@EventHandler
-fun onPlace(e: BlockPlaceEvent) {
-safeDispatch("block_place", EventWrapper(e, mapOf("player" to PlayerWrapper(e.player))))
-}
-@EventHandler
-fun onInteract(e: PlayerInteractEvent) {
-safeDispatch("player_interact", EventWrapper(e))
-}
-@EventHandler
-fun onDeath(e: PlayerDeathEvent) {
-safeDispatch("player_death", EventWrapper(e, mapOf("player" to PlayerWrapper(e.entity))))
-}
-private fun writeDefaultExample(path: java.nio.file.Path) {
-Files.writeString(
-path,
-"""
-using py
-require(skbee)
-@event("player_join")
-def on_join(event):
-player = event.player
-player.send_message(f"&aWelcome to the server, {player.name}!")
-player.give(item("diamond_sword", amount=1))
-""".trimIndent()
-)
-}
+        val parts = str.split(" ", limit = 2)
+        val num = parts[0].toLongOrNull() ?: return -1L
+        val unit = parts.getOrNull(1) ?: "ticks"
+
+        return when {
+            unit.startsWith("tick") -> num
+            unit.startsWith("sec") -> num * 20L
+            unit.startsWith("min") -> num * 20L * 60L
+            unit.startsWith("hour") -> num * 20L * 3600L
+            else -> -1L
+        }
+    }
+
+    override fun onCommand(
+        sender: CommandSender,
+        command: Command,
+        label: String,
+        args: Array<String>
+    ): Boolean {
+        if (!command.name.equals("nexo", ignoreCase = true)) {
+            return false
+        }
+
+        val prefix = "gradient:#38BDF8:#A78BFANEXO <dark_gray>»</dark_gray>"
+        val subcommand = args.firstOrNull()?.lowercase()
+
+        when (subcommand) {
+            "reload" -> {
+                val count = reloadScripts()
+                sender.sendMessage(
+                    miniMessage.deserialize(
+                        "$prefix <color:#34D399>Reloaded " +
+                            "<color:#38BDF8>$count script(s).</color>"
+                    )
+                )
+            }
+
+            "list" -> {
+                val commands = interpreter.registeredCommands()
+                    .keys
+                    .joinToString(", ") { "<color:#2DD4BF>/$it</color>" }
+                    .ifEmpty { "<dark_gray>none</dark_gray>" }
+
+                val events = interpreter.registeredEvents()
+                    .joinToString(", ") { "<color:#A78BFA>$it</color>" }
+                    .ifEmpty { "<dark_gray>none</dark_gray>" }
+
+                sender.sendMessage(
+                    miniMessage.deserialize(
+                        "$prefix <color:#38BDF8>Events:</color> $events " +
+                            "<dark_gray>|</dark_gray> " +
+                            "<color:#2DD4BF>Commands:</color> $commands"
+                    )
+                )
+            }
+
+            else -> {
+                sender.sendMessage(
+                    miniMessage.deserialize(
+                        "$prefix <color:#FBBF24>Usage:</color> " +
+                            "<color:#38BDF8>/nexo " +
+                            "<color:#34D399>reload</color>|" +
+                            "<color:#A78BFA>list</color>"
+                    )
+                )
+            }
+        }
+
+        return true
+    }
+
+    private fun safeDispatch(eventName: String, wrapper: EventWrapper) {
+        try {
+            interpreter.dispatch(eventName, wrapper)
+        } catch (e: Exception) {
+            logger.severe(
+                "${Ansi.CORAL_RED}Error handling event '${Ansi.VIOLET}" +
+                    "$eventName${Ansi.CORAL_RED}': " +
+                    "${e.message}${Ansi.RESET}"
+            )
+        }
+    }
+
+    @EventHandler
+    fun onJoin(e: PlayerJoinEvent) =
+        safeDispatch("player_join", EventWrapper(e))
+
+    @EventHandler
+    fun onQuit(e: PlayerQuitEvent) =
+        safeDispatch("player_quit", EventWrapper(e))
+
+    @EventHandler
+    fun onChat(e: AsyncChatEvent) {
+        val message = PlainTextComponentSerializer
+            .plainText()
+            .serialize(e.message())
+
+        safeDispatch(
+            "player_chat",
+            EventWrapper(
+                e,
+                mapOf(
+                    "player" to PlayerWrapper(e.player),
+                    "message" to message
+                )
+            )
+        )
+    }
+
+    @EventHandler
+    fun onBreak(e: BlockBreakEvent) {
+        safeDispatch(
+            "block_break",
+            EventWrapper(
+                e,
+                mapOf("player" to PlayerWrapper(e.player))
+            )
+        )
+    }
+
+    @EventHandler
+    fun onPlace(e: BlockPlaceEvent) {
+        safeDispatch(
+            "block_place",
+            EventWrapper(
+                e,
+                mapOf("player" to PlayerWrapper(e.player))
+            )
+        )
+    }
+
+    @EventHandler
+    fun onInteract(e: PlayerInteractEvent) =
+        safeDispatch("player_interact", EventWrapper(e))
+
+    @EventHandler
+    fun onDeath(e: PlayerDeathEvent) {
+        safeDispatch(
+            "player_death",
+            EventWrapper(
+                e,
+                mapOf("player" to PlayerWrapper(e.entity))
+            )
+        )
+    }
+
+    private fun writeDefaultExample(path: Path) {
+        Files.writeString(
+            path,
+            """
+            using py
+            require(skbee)
+            @event("player_join")
+            def on_join(event):
+                player = event.player
+                player.send_message(f"&aWelcome to the server, {player.name}!")
+                player.give(item("diamond_sword", amount=1))
+            """.trimIndent()
+        )
+    }
 }
