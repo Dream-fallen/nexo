@@ -3,10 +3,7 @@ name: Build Paper Plugin
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 8,11,14,17 * * *'
-    - cron: '45 8,11,14 * * *'
-    - cron: '30 9,12,15,17 * * *'
-    - cron: '15 10,13,16 * * *'
+    - cron: '0 8-15 * * *'
 
   push:
     branches: [ main, master, branch-master ]
