@@ -27,7 +27,7 @@ jobs:
       - name: Build with Maven
         run: mvn -B verify
 
-      - name: Up Build Artifact
+      - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
         with:
           name: plugin-jar
@@ -49,11 +49,12 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
+          echo "Checking PaperMC API for 1.21.x and 26.x releases..."
           
           RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
           
           if ! echo "$RESPONSE" | jq empty 2>/dev/null; then
-            echo "❌ PaperMC API did not return valid JSON:"
+            echo "::error::Unexpected response from PaperMC API (invalid JSON)."
             echo "$RESPONSE"
             exit 1
           fi
@@ -70,7 +71,8 @@ jobs:
             ]
           ')
 
-          echo "Discovered matrix: $MATRIX_JSON"
+          VERSIONS_LIST=$(echo "$MATRIX_JSON" | jq -r '.[].mc_version' | paste -sd ", " -)
+          echo "Testing against Paper versions: $VERSIONS_LIST"
           echo "matrix={\"include\":$MATRIX_JSON}" >> "$GITHUB_OUTPUT"
 
   test-plugin:
@@ -108,10 +110,11 @@ jobs:
           DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
 
           if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" == "null" ]; then
-            echo "❌ Failed to resolve Paper $MC_VERSION build!"
+            echo "::error::Could not find a valid Paper build for Minecraft $MC_VERSION."
             exit 1
           fi
 
+          echo "Resolved Paper $MC_VERSION (Build #$BUILD_ID)"
           echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
           echo "download_url=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
 
@@ -132,6 +135,7 @@ jobs:
           REPO: ${{ github.repository }}
           DOWNLOAD_URL: ${{ steps.paper-meta.outputs.download_url }}
         run: |
+          echo "Downloading Paper ${{ matrix.mc_version }} (Build #${{ steps.paper-meta.outputs.build_id }})..."
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "$DOWNLOAD_URL"
 
@@ -146,6 +150,7 @@ jobs:
           sleep infinity > server_in &
           KEEPER_PID=$!
 
+          echo "Starting Paper $MC_VERSION server..."
           java -Xms512M -Xmx1G -jar server.jar --nogui < server_in > server.log 2>&1 &
           SERVER_PID=$!
 
@@ -163,11 +168,15 @@ jobs:
           done
 
           if [ "$STARTED" != "true" ]; then
+            echo "::group::Server Console Output"
             cat server.log
-            echo "❌ Server crashed or timed out on Paper $MC_VERSION!"
+            echo "::endgroup::"
+            echo "::error::Paper $MC_VERSION either crashed during startup or took longer than 60s to boot."
             kill $KEEPER_PID 2>/dev/null || true
             exit 1
           fi
+
+          echo "Server is up! Running /nexo smoke tests..."
 
           # 2. Exercise Nexo's command executor and reload pipeline
           echo "nexo list" > server_in
@@ -175,32 +184,36 @@ jobs:
           sleep 2
 
           # 3. Stop server cleanly
+          echo "Shutting down server..."
           echo "stop" > server_in
           wait $SERVER_PID || true
           kill $KEEPER_PID 2>/dev/null || true
 
+          echo "::group::Full Server Log (Paper $MC_VERSION)"
           cat server.log
+          echo "::endgroup::"
 
           # 4. Assert no errors and verify Nexo actually executed commands
+          echo "Verifying plugin startup and command logs..."
+
           if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception" server.log; then
-            echo "❌ Errors or exceptions detected on Paper $MC_VERSION!"
+            echo "::error::Found uncaught exceptions or plugin loading errors in the Paper $MC_VERSION logs."
             exit 1
           fi
 
           if ! grep -q "Enabling Nexo" server.log; then
-            echo "❌ Nexo never ran onEnable()!"
+            echo "::error::Nexo never reached onEnable() during Paper $MC_VERSION startup."
             exit 1
           fi
 
           if grep -q "Unknown or incomplete command" server.log; then
-            echo "❌ /nexo command failed to register!"
+            echo "::error::The /nexo command was not registered properly on Paper $MC_VERSION."
             exit 1
           fi
 
-          # Verify Nexo's data folder was created on startup
           if [ ! -d "plugins/Nexo" ]; then
-            echo "❌ plugins/Nexo directory was not initialized!"
+            echo "::error::Nexo failed to generate its plugins/Nexo data directory on Paper $MC_VERSION."
             exit 1
           fi
 
-          echo "✅ Nexo enabled, initialized its folder, and handled /nexo commands on Paper $MC_VERSION!"
+          echo "All checks passed! Nexo loaded cleanly and handled commands on Paper $MC_VERSION."
