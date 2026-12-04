@@ -314,7 +314,7 @@ class NexoPlugin : JavaPlugin(), Listener {
             return false
         }
 
-        val prefix = "gradient:#38BDF8:#A78BFANEXO <dark_gray>»</dark_gray>"
+        val prefix = "<gradient:#38BDF8:#A78BFA>NEXO</gradient> <dark_gray>»</dark_gray>"
         val subcommand = args.firstOrNull()?.lowercase()
 
         when (subcommand) {
