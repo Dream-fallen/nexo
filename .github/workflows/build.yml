@@ -48,7 +48,7 @@ jobs:
         env:
           REPO: ${{ github.repository }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           
           RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
           
@@ -99,8 +99,8 @@ jobs:
           REPO: ${{ github.repository }}
           MC_VERSION: ${{ matrix.mc_version }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{REPO})"
-          API_URL="https://papermc.io{MC_VERSION}/builds"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
+          API_URL="https://fill.papermc.io/v3/projects/paper/versions/${MC_VERSION}/builds"
           
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
           BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "RECOMMENDED" or .channel == "STABLE")) // first(.[])')
@@ -132,7 +132,7 @@ jobs:
           REPO: ${{ github.repository }}
           DOWNLOAD_URL: ${{ steps.paper-meta.outputs.download_url }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "$DOWNLOAD_URL"
 
       - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
