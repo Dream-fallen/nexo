@@ -4,7 +4,7 @@
 
 ## Overview
 
-**Note: Not to be confused with [the premium plugin that uses YAML to add custom items and blocks.](http://nexomc.com/)**
+**Note: Not to be confused with [NexoMC](http://nexomc.com/)**, the premium plugin that uses YAML to add custom items and blocks.
 
 **Nexo** is a modern scripting plugin for Minecraft servers, based off of [Skript.](https://github.com/skriptlang/skript) Nexo lets server staff write server logic using familiar **Python** or **JavaScript** syntax, but will keep the things that Skript is well known for.
 
