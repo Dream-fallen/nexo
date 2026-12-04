@@ -99,7 +99,7 @@ jobs:
           REPO: ${{ github.repository }}
           MC_VERSION: ${{ matrix.mc_version }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{REPO})"
           API_URL="https://papermc.io{MC_VERSION}/builds"
           
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
