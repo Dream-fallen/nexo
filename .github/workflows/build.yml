@@ -37,17 +37,38 @@ jobs:
             !target/*-sources.jar
           if-no-files-found: error
 
-  test-plugin:
+  discover-versions:
     needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.get-versions.outputs.matrix }}
+    steps:
+      - name: Fetch Paper 1.21.x and 26.x Full Releases
+        id: get-versions
+        run: |
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
+          
+          MATRIX_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://papermc.io" | jq -c '
+            [
+              .versions | to_entries[] | .value[]
+
+              | select(test("^(1\\.21|26)(\\.[0-9]+)*$"))
+              | {
+                  mc_version: .,
+                  java_version: (if startswith("26") then "25" else "21" end)
+                }
+            ]
+          ')
+
+          echo "Discovered matrix: $MATRIX_JSON"
+          echo "matrix={\"include\":$MATRIX_JSON}" >> "$GITHUB_OUTPUT"
+
+  test-plugin:
+    needs: [build, discover-versions]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - mc_version: '1.21.4'
-            java_version: '21'
-          - mc_version: '26.3'
-            java_version: '25'
+      matrix: ${{ fromJson(needs.discover-versions.outputs.matrix) }}
 
     steps:
       - name: Set up JDK ${{ matrix.java_version }}
@@ -65,10 +86,11 @@ jobs:
       - name: Fetch Latest Paper Build Metadata
         id: paper-meta
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${{ github.repository }})"
-          API_URL="https://fill.papermc.io/v3/projects/paper/versions/${{ matrix.mc_version }}/builds"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
+          API_URL="https://papermc.io{{ matrix.mc_version }}/builds"
           
-          BUILD_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL" | jq -c 'first(.[] | select(.channel == "STABLE"))')
+          BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
+          BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "STABLE")) // first(.[])')
           BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id')
           DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
 
@@ -94,9 +116,8 @@ jobs:
       - name: Download Paper Server JAR (on cache miss)
         if: steps.cache-paper.outputs.cache-hit != 'true'
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${{ github.repository }})"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
           curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "${{ steps.paper-meta.outputs.download_url }}"
-
 
       - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
         run: |
