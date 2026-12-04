@@ -48,7 +48,15 @@ jobs:
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
           
-          MATRIX_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://papermc.io" | jq -c '
+          RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
+          
+          if ! echo "$RESPONSE" | jq empty 2>/dev/null; then
+            echo "❌ PaperMC API did not return valid JSON:"
+            echo "$RESPONSE"
+            exit 1
+          fi
+
+          MATRIX_JSON=$(echo "$RESPONSE" | jq -c '
             [
               .versions | to_entries[] | .value[]
 
