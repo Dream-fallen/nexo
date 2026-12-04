@@ -1,6 +1,7 @@
 name: New Issue
 description: Found a bug, have a feature idea, or want to request a built-in module for Nexo? Let us know!
 title: "[Issue]: "
+labels: ["user: question"]
 body:
   - type: dropdown
     id: type
@@ -8,11 +9,14 @@ body:
       label: What kind of issue is this?
       description: Pick the category that fits best.
       options:
-        - Bug Report
-        - Feature / Syntax Request
-        - Built-in Module Request
-        - Performance / Bloat Cleanup
-        - Other
+        - Bug Report (user: bug)
+        - Feature / Syntax Addition (user: addition)
+        - Enhancement / Improvement (user: enhancement)
+        - Built-in Module / Addon Request (user: module/addon)
+        - Performance / Bloat Cleanup (user: performance)
+        - Documentation (user: documentation)
+        - Suggestion / Idea (user: suggestion)
+        - Question / Other (user: question)
     validations:
       required: true
 
