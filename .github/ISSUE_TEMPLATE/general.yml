@@ -1,12 +1,12 @@
 name: New Issue
-description: Report a bug, suggest a feature, or request a built-in module for Nexo
-title: "Issue"
+description: Found a bug, have a feature idea, or want to request a built-in module for Nexo? Let us know!
+title: "[Issue]: "
 body:
   - type: dropdown
     id: type
     attributes:
-      label: Issue Type
-      description: What are you opening this issue for?
+      label: What kind of issue is this?
+      description: Pick the category that fits best.
       options:
         - Bug Report
         - Feature / Syntax Request
@@ -19,17 +19,17 @@ body:
   - type: textarea
     id: description
     attributes:
-      label: Description
-      description: Explain the problem, bug behavior, or proposed addition clearly.
-      placeholder: What happened, or what would you like to see added?
+      label: What's going on?
+      description: Tell us about the bug you ran into or the idea you'd like to propose.
+      placeholder: Share as much detail as you can—what happened, what you expected, or how your feature idea would work.
     validations:
       required: true
 
   - type: textarea
     id: example_or_repro
     attributes:
-      label: Code Example / Steps to Reproduce (Optional)
-      description: Share a `.nx` snippet (`using py` or `using js`), error stacktrace, or steps to trigger the issue.
+      label: Code Example or Steps to Reproduce (Optional)
+      description: Drop a `.nx` snippet (`using py` or `using js`), an error log, or quick steps so we can reproduce it on our end.
       render: markdown
     validations:
       required: false
@@ -37,8 +37,8 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Server & Plugin Version (Optional)
-      description: Helpful for bugs (e.g., Paper 1.21.4, Nexo v0.1.0, Java 21).
+      label: Your Setup (Optional)
+      description: Super helpful when tracking down bugs (e.g., Paper 1.21.4, Nexo v0.1.0, Java 21).
       placeholder: e.g., Paper 1.21.4 / Nexo main branch
     validations:
       required: false
