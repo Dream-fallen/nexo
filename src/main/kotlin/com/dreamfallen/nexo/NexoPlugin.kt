@@ -76,7 +76,7 @@ class NexoPlugin : JavaPlugin(), Listener {
         val schedCount = interpreter.registeredSchedules().size
 
         val nexoBadge = multiGradientBadge(
-            text = "  NEXO v$version  ",
+            text = "  NEXO_v$version  ",
             colors = listOf(
                 Triple(30, 27, 75),
                 Triple(3, 105, 161),
