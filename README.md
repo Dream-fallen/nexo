@@ -4,7 +4,7 @@
 
 ## Overview
 
-**Note: Not to be confused with [the premium plugin.](http://nexomc.com/)**
+**Note: Not to be confused with [the premium plugin that uses YAML.](http://nexomc.com/)**
 
 **Nexo** is a modern scripting plugin for Minecraft servers, based off of [Skript.](https://github.com/skriptlang/skript) Nexo lets server staff write server logic using familiar **Python** or **JavaScript** syntax, while keeping the things that Skript is well known for.
 
