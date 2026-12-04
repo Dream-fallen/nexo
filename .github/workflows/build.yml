@@ -45,10 +45,12 @@ jobs:
     steps:
       - name: Fetch Paper 1.21.x and 26.x Full Releases
         id: get-versions
+        env:
+          REPO: ${{ github.repository }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
           
-          RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
+          RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://papermc.io")
           
           if ! echo "$RESPONSE" | jq empty 2>/dev/null; then
             echo "❌ PaperMC API did not return valid JSON:"
@@ -93,9 +95,12 @@ jobs:
 
       - name: Fetch Latest Paper Build Metadata
         id: paper-meta
+        env:
+          REPO: ${{ github.repository }}
+          MC_VERSION: ${{ matrix.mc_version }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
-          API_URL="https://papermc.io{{ matrix.mc_version }}/builds"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
+          API_URL="https://papermc.io"
           
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
           BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "STABLE")) // first(.[])')
@@ -103,7 +108,7 @@ jobs:
           DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
 
           if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" == "null" ]; then
-            echo "❌ Failed to resolve Paper ${{ matrix.mc_version }} build!"
+            echo "❌ Failed to resolve Paper $MC_VERSION build!"
             exit 1
           fi
 
@@ -123,16 +128,20 @@ jobs:
 
       - name: Download Paper Server JAR (on cache miss)
         if: steps.cache-paper.outputs.cache-hit != 'true'
+        env:
+          REPO: ${{ github.repository }}
+          DOWNLOAD_URL: ${{ steps.paper-meta.outputs.download_url }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{{ github.repository }})"
-          curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "${{ steps.paper-meta.outputs.download_url }}"
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com)"
+          curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "$DOWNLOAD_URL"
 
       - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
+        env:
+          MC_VERSION: ${{ matrix.mc_version }}
         run: |
           cd test-server
           echo "eula=true" > eula.txt
 
-          # Start server in background and stop as soon as startup finishes (or timeout at 45s)
           mkfifo server_in
           tail -f server_in | java -Xms512M -Xmx1G -jar server.jar --nogui > server.log 2>&1 &
           SERVER_PID=$!
@@ -150,8 +159,8 @@ jobs:
           cat server.log
 
           if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/" server.log; then
-            echo "❌ Plugin failed to load on Paper ${{ matrix.mc_version }}!"
+            echo "❌ Plugin failed to load on Paper $MC_VERSION!"
             exit 1
           fi
 
-          echo "✅ Plugin loaded cleanly on Paper ${{ matrix.mc_version }}!"
+          echo "✅ Plugin loaded cleanly on Paper $MC_VERSION!"
