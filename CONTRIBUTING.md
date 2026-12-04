@@ -21,12 +21,12 @@ If you have an idea for something such as a new module or core language feature:
 * Provide example code snippets showing how the syntax would look.
 * Mention any potential conflicts with existing things
 ## Setup
-# Prerequisites
+### Prerequisites
 * JDK Java for 1.21.x or Java 25 for 26.x
 * Maven
 * Git
 * Local Paper test server
-# Building from source
+### Building from source
 Fork the repository, clone your fork, create a new branch off branch-master, and build the project with Maven. After that, test the compiled JAR file to verify your changes in-game.
 ```bash
 # Step 1
