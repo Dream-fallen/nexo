@@ -75,9 +75,9 @@ require(skellett)
 require(tuske) with alias ske
 
 // Usage example
-// // Equivalent to: format gui slot 0, 1, 2, 3, 4 of {_players::*} with diamond named "Click Me" to run using right click
+// Equivalent to: format gui slot 0, 1, 2, 3, 4 of {_players::*} with diamond named "Click Me" to run using right click
 ske.createGui({
-  slots:,
+  slots: [0, 1, 2, 3, 4],
   players: [player1, player2],
   item: { type: "DIAMOND", name: "Click Me" },
   clickAction: "RIGHT_CLICK",
