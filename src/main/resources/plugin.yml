@@ -4,6 +4,7 @@ main: com.dreamfallen.nexo.NexoPlugin
 api-version: '1.20.6'
 description: Modern Python/JavaScript scripting engine for PaperMC
 authors: [Dreamfallen]
+folia-supported: true
 
 commands:
   nexo:
