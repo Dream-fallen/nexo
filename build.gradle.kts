@@ -15,7 +15,7 @@ dependencies {
     compileOnly("io.papermc.paper:paper-api:1.20.6-R0.1-SNAPSHOT")
 
     // Adventure BOM & Platform Bukkit (needed for Spigot compatibility)
-    implementation(platform("net.kyori:adventure-bom:4.17.0"))
+    implementation(platform("net.kyori:adventure-bom:5.2.0"))
     implementation("net.kyori:adventure-api")
     implementation("net.kyori:adventure-platform-bukkit:4.3.4")
 
