@@ -17,7 +17,7 @@ dependencies {
     // Adventure BOM & Platform Bukkit (needed for Spigot compatibility)
     implementation(platform("net.kyori:adventure-bom:4.17.0"))
     implementation("net.kyori:adventure-api")
-    implementation("net.kyori:adventure-platform-bukkit:4.3.4")
+    implementation("net.kyori:adventure-platform-bukkit:4.4.1")
 
     implementation(kotlin("stdlib"))
 }
