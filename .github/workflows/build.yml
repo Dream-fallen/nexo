@@ -43,13 +43,13 @@ jobs:
     outputs:
       matrix: ${{ steps.get-versions.outputs.matrix }}
     steps:
-      - name: Fetch Paper 1.21.x and 26.x Full Releases
+      - name: Fetch Paper 1.20.5+ Full Releases
         id: get-versions
         env:
           REPO: ${{ github.repository }}
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
-          echo "Checking PaperMC API for 1.21.x and 26.x releases..."
+          echo "Checking PaperMC API for 1.20.5+ full releases..."
           
           RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
           
@@ -63,10 +63,10 @@ jobs:
             [
               .versions | to_entries[] | .value[]
 
-              | select(test("^(1\\.21|26)(\\.[0-9]+)*$"))
+              | select(test("^(1\\.20\\.[5-9]|1\\.20\\.[1-9][0-9]|1\\.2[1-9]|2[6-9]|[3-9][0-9])(\\.[0-9]+)*$"))
               | {
                   mc_version: .,
-                  java_version: (if startswith("26") then "25" else "21" end)
+                  java_version: (if test("^1\\.") then "21" else "25" end)
                 }
             ]
           ')
