@@ -123,6 +123,10 @@
                                     <pattern>kotlin</pattern>
                                     <shadedPattern>com.dreamfallen.nexo.libs.kotlin</shadedPattern>
                                 </relocation>
+                                <relocation>
+                                    <pattern>net.kyori</pattern>
+                                    <shadedPattern>com.dreamfallen.nexo.libs.kyori</shadedPattern>
+                                </relocation>
                             </relocations>
                             <filters>
                                 <filter>
