@@ -1,6 +1,6 @@
 plugins {
-    kotlin("jvm") version "2.1.20"
-    id("com.gradleup.shadow") version "9.6.1"
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.shadow)
 }
 
 group = "com.dreamfallen"
@@ -8,16 +8,16 @@ version = "1.0.0-SNAPSHOT"
 
 repositories {
     mavenCentral()
-    maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://papermc.io")
 }
 
 dependencies {
-    compileOnly("io.papermc.paper:paper-api:1.20.6-R0.1-SNAPSHOT")
+    compileOnly(libs.paper.api)
 
-    // Adventure BOM & Platform Bukkit (needed for Spigot compatibility)
-    implementation(platform("net.kyori:adventure-bom:4.17.0"))
-    implementation("net.kyori:adventure-api")
-    implementation("net.kyori:adventure-platform-bukkit:4.3.4")
+    // Adventure BOM & Platform Bukkit
+    implementation(platform(libs.adventure.bom))
+    implementation(libs.adventure.api)
+    implementation(libs.adventure.platform.bukkit)
 
     implementation(kotlin("stdlib"))
 }
@@ -27,7 +27,6 @@ kotlin {
 }
 
 tasks {
-    // Replaces Maven's <filtering>true</filtering> on src/main/resources
     processResources {
         val props = mapOf("version" to version)
         inputs.properties(props)
@@ -37,18 +36,13 @@ tasks {
         }
     }
 
-    // Replaces maven-shade-plugin
     shadowJar {
-        archiveClassifier.set("") // Outputs nexo-1.0.0-SNAPSHOT.jar directly
-
+        archiveClassifier.set("")
         relocate("kotlin", "com.dreamfallen.nexo.libs.kotlin")
         relocate("net.kyori", "com.dreamfallen.nexo.libs.kyori")
-
-        // Excludes signature files just like your Maven filter
         exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
     }
 
-    // Ensures running `./gradlew build` produces the shaded JAR
     build {
         dependsOn(shadowJar)
     }
