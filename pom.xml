@@ -21,8 +21,16 @@
             <url>https://repo.papermc.io/repository/maven-public/</url>
         </repository>
     </repositories>
-
+         
+<dependencyManagement>
     <dependencies>
+        <dependency>
+            <groupId>net.kyori</groupId>
+            <artifactId>adventure-bom</artifactId>
+            <version>4.17.0</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
         <dependency>
             <groupId>io.papermc.paper</groupId>
             <artifactId>paper-api</artifactId>
@@ -35,7 +43,8 @@
             <version>${kotlin.version}</version>
         </dependency>
     </dependencies>
-
+</dependencyManagement>
+         
     <build>
         <defaultGoal>clean package</defaultGoal>
         <resources>
