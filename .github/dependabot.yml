@@ -1,7 +1,7 @@
 version: 2
 
 updates:
-  - package-ecosystem: "maven"
+  - package-ecosystem: "gradle"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -10,16 +10,16 @@ updates:
       timezone: "America/Chicago"
     open-pull-requests-limit: 10
     groups:
-      # Updates ${kotlin.version} for both kotlin-stdlib and kotlin-maven-plugin in one PR
+      # Updates Kotlin version for both kotlin-stdlib and the Kotlin Gradle plugin in one PR
       kotlin:
         patterns:
           - "org.jetbrains.kotlin:*"
-      # Groups maven-compiler-plugin and maven-shade-plugin updates together
-      maven-plugins:
+      # Groups Gradle build plugins (like Shadow) together
+      gradle-plugins:
         patterns:
-          - "org.apache.maven.plugins:*"
+          - "com.gradleup.shadow:*"
     ignore:
-      # Prevents Dependabot from jumping Minecraft game versions (e.g., 1.21.4 -> 1.21.5)
+      # Prevents Dependabot from jumping Minecraft game versions (e.g., 1.20.6 -> 1.21.x)
       - dependency-name: "io.papermc.paper:paper-api"
         update-types:
           - "version-update:semver-major"
