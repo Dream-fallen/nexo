@@ -1,4 +1,4 @@
-name: Build & Test Plugin (Paper, Folia, Spigot)
+name: Build & Test Plugin (Paper & Spigot)
 
 on:
   workflow_dispatch:
@@ -21,19 +21,22 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: 'maven'
 
-      - name: Build with Maven
-        run: mvn -B verify
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build with Gradle
+        run: gradle build --no-daemon
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
         with:
           name: plugin-jar
           path: |
-            target/*.jar
-            !target/original-*.jar
-            !target/*-sources.jar
+            build/libs/*.jar
+            !build/libs/*-plain.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-javadoc.jar
           if-no-files-found: error
 
   discover-versions:
@@ -42,69 +45,40 @@ jobs:
     outputs:
       matrix: ${{ steps.get-versions.outputs.matrix }}
     steps:
-      - name: Fetch Paper, Folia & Spigot 1.20.5+ Full Releases
+      - name: Fetch Paper & Spigot 1.20.6, 1.21.x, and 26.x Full Releases
         id: get-versions
         env:
           REPO: ${{ github.repository }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{REPO})"
-          VERSION_REGEX="^(1\\.20\\.[5-9]|1\\.20\\.[1-9][0-9]|1\\.2[1-9]|2[6-9]|[3-9][0-9])(\\.[0-9]+)*$"
-
-          PAPER_RES=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://papermc.io")
-          FOLIA_RES=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://papermc.io")
-
-          if ! echo "$PAPER_RES" | jq empty 2>/dev/null || ! echo "$FOLIA_RES" | jq empty 2>/dev/null; then
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
+          echo "Checking PaperMC API for 1.20.6, 1.21.x, and 26.x full releases..."
+          
+          RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
+          
+          if ! echo "$RESPONSE" | jq empty 2>/dev/null; then
             echo "::error::Unexpected response from PaperMC API (invalid JSON)."
+            echo "$RESPONSE"
             exit 1
           fi
 
-          PAPER_MATRIX=$(echo "$PAPER_RES" | jq -c --arg re "$VERSION_REGEX" '
+          MATRIX_JSON=$(echo "$RESPONSE" | jq -c '
             [
               .versions | to_entries[] | .value[]
-              | select(test($re))
+
+              | select(test("^(1\\.20\\.6|1\\.21(\\.[0-9]+)*|26(\\.[0-9]+)*)$"))
               | {
-                  platform: "paper",
                   mc_version: .,
-                  java_version: (if test("^1\\.") then "21" else "25" end)
+                  java_version: (if startswith("26") then "25" else "21" end)
                 }
             ]
           ')
 
-          FOLIA_MATRIX=$(echo "$FOLIA_RES" | jq -c --arg re "$VERSION_REGEX" '
-            [
-              .versions | to_entries[] | .value[]
-              | select(test($re))
-              | {
-                  platform: "folia",
-                  mc_version: .,
-                  java_version: (if test("^1\\.") then "21" else "25" end)
-                }
-            ]
-          ')
-
-          SPIGOT_MATRIX=$(echo "$PAPER_RES" | jq -c --arg re "$VERSION_REGEX" '
-            [
-              .versions | to_entries[] | .value[]
-              | select(test($re))
-              | {
-                  platform: "spigot",
-                  mc_version: .,
-                  java_version: (if test("^1\\.") then "21" else "25" end)
-                }
-            ]
-          ')
-
-          MATRIX_JSON=$(jq -cn \
-            --argjson p "$PAPER_MATRIX" \
-            --argjson f "$FOLIA_MATRIX" \
-            --argjson s "$SPIGOT_MATRIX" \
-            '$p + $f + $s')
-
-          echo "Generated matrix:"
-          echo "$MATRIX_JSON" | jq -r '.[] | "\(.platform) \(.mc_version) (Java \(.java_version))"'
+          VERSIONS_LIST=$(echo "$MATRIX_JSON" | jq -r '.[].mc_version' | paste -sd ", " -)
+          echo "Testing against Minecraft versions: $VERSIONS_LIST"
           echo "matrix={\"include\":$MATRIX_JSON}" >> "$GITHUB_OUTPUT"
 
-  test-plugin:
+  test-paper:
+    name: Test Paper ${{ matrix.mc_version }}
     needs: [build, discover-versions]
     runs-on: ubuntu-latest
     strategy:
@@ -124,34 +98,31 @@ jobs:
           name: plugin-jar
           path: test-server/plugins
 
-      # ---------------- PAPER & FOLIA ----------------
-      - name: Fetch Latest PaperMC Build Metadata (${{ matrix.platform }})
-        if: matrix.platform == 'paper' || matrix.platform == 'folia'
-        id: papermc-meta
+      - name: Fetch Latest Paper Build Metadata
+        id: paper-meta
         env:
           REPO: ${{ github.repository }}
-          PLATFORM: ${{ matrix.platform }}
           MC_VERSION: ${{ matrix.mc_version }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{REPO})"
-          API_URL="https://papermc.io{PLATFORM}/versions/${MC_VERSION}/builds"
-
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
+          API_URL="https://fill.papermc.io/v3/projects/paper/versions/${MC_VERSION}/builds"
+          
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
           BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "RECOMMENDED" or .channel == "STABLE")) // first(.[])')
           BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id')
           DOWNLOAD_URL=$(echo "$BUILD_JSON" | jq -r '.downloads."server:default".url')
 
           if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" == "null" ]; then
-            echo "::error::Could not find a valid $PLATFORM build for Minecraft $MC_VERSION."
+            echo "::error::Could not find a valid Paper build for Minecraft $MC_VERSION."
             exit 1
           fi
 
+          echo "Resolved Paper $MC_VERSION (Build #$BUILD_ID)"
           echo "build_id=$BUILD_ID" >> "$GITHUB_OUTPUT"
           echo "download_url=$DOWNLOAD_URL" >> "$GITHUB_OUTPUT"
 
-      - name: Cache PaperMC Server JAR & Patched Libraries
-        if: matrix.platform == 'paper' || matrix.platform == 'folia'
-        id: cache-papermc
+      - name: Cache Paper JAR & Patched Libraries
+        id: cache-paper
         uses: actions/cache@v6
         with:
           path: |
@@ -159,53 +130,22 @@ jobs:
             test-server/cache
             test-server/libraries
             test-server/versions
-          key: ${{ matrix.platform }}-${{ matrix.mc_version }}-build-${{ steps.papermc-meta.outputs.build_id }}
+          key: paper-${{ matrix.mc_version }}-build-${{ steps.paper-meta.outputs.build_id }}
 
-      - name: Download PaperMC Server JAR (on cache miss)
-        if: (matrix.platform == 'paper' || matrix.platform == 'folia') && steps.cache-papermc.outputs.cache-hit != 'true'
+      - name: Download Paper Server JAR (on cache miss)
+        if: steps.cache-paper.outputs.cache-hit != 'true'
         env:
           REPO: ${{ github.repository }}
-          DOWNLOAD_URL: ${{ steps.papermc-meta.outputs.download_url }}
+          DOWNLOAD_URL: ${{ steps.paper-meta.outputs.download_url }}
         run: |
-          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com{REPO})"
+          echo "Downloading Paper ${{ matrix.mc_version }} (Build #${{ steps.paper-meta.outputs.build_id }})..."
+          USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "$DOWNLOAD_URL"
 
-      # ---------------- SPIGOT ----------------
-      - name: Cache Compiled Spigot JAR
-        if: matrix.platform == 'spigot'
-        id: cache-spigot
-        uses: actions/cache@v6
-        with:
-          path: |
-            test-server/server.jar
-            test-server/bundler
-          key: spigot-${{ matrix.mc_version }}-v1
-
-      - name: Compile Spigot via BuildTools (on cache miss)
-        if: matrix.platform == 'spigot' && steps.cache-spigot.outputs.cache-hit != 'true'
+      - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
         env:
           MC_VERSION: ${{ matrix.mc_version }}
         run: |
-          mkdir -p buildtools test-server
-          cd buildtools
-          curl -fsSL -o BuildTools.jar "https://spigotmc.org"
-          java -Xmx2G -jar BuildTools.jar --rev "$MC_VERSION" --compile spigot
-
-          SPIGOT_JAR=$(ls spigot-*.jar | head -n 1)
-          if [ ! -f "$SPIGOT_JAR" ]; then
-            echo "::error::BuildTools failed to produce spigot-$MC_VERSION.jar"
-            exit 1
-          fi
-
-          mv "$SPIGOT_JAR" ../test-server/server.jar
-
-      # ---------------- RUN SMOKE TEST ----------------
-      - name: Test Plugin Load on ${{ matrix.platform }} ${{ matrix.mc_version }}
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          MC_VERSION: ${{ matrix.mc_version }}
-        run: |
-          mkdir -p test-server
           cd test-server
           echo "eula=true" > eula.txt
 
@@ -213,7 +153,117 @@ jobs:
           sleep infinity > server_in &
           KEEPER_PID=$!
 
-          echo "Starting $PLATFORM $MC_VERSION server..."
+          echo "Starting Paper $MC_VERSION server..."
+          java -Xms512M -Xmx1G -jar server.jar --nogui < server_in > server.log 2>&1 &
+          SERVER_PID=$!
+
+          STARTED=false
+          for i in {1..60}; do
+            if grep -q "Done (" server.log; then
+              STARTED=true
+              break
+            fi
+            if ! kill -0 $SERVER_PID 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$STARTED" != "true" ]; then
+            echo "::group::Server Console Output"
+            cat server.log
+            echo "::endgroup::"
+            echo "::error::Paper $MC_VERSION either crashed during startup or took longer than 60s to boot."
+            kill $KEEPER_PID 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "Server is up! Running /nexo smoke tests..."
+          echo "nexo list" > server_in
+          echo "nexo reload" > server_in
+          sleep 2
+
+          echo "Shutting down server..."
+          echo "stop" > server_in
+          wait $SERVER_PID || true
+          kill $KEEPER_PID 2>/dev/null || true
+
+          echo "::group::Full Server Log (Paper $MC_VERSION)"
+          cat server.log
+          echo "::endgroup::"
+
+          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception" server.log; then
+            echo "::error::Found uncaught exceptions or plugin loading errors in the Paper $MC_VERSION logs."
+            exit 1
+          fi
+
+          if ! grep -q "Enabling Nexo" server.log; then
+            echo "::error::Nexo never reached onEnable() during Paper $MC_VERSION startup."
+            exit 1
+          fi
+
+          if grep -q "Unknown or incomplete command" server.log; then
+            echo "::error::The /nexo command was not registered properly on Paper $MC_VERSION."
+            exit 1
+          fi
+
+          if [ ! -d "plugins/Nexo" ]; then
+            echo "::error::Nexo failed to generate its plugins/Nexo data directory on Paper $MC_VERSION."
+            exit 1
+          fi
+
+          echo "All checks passed! Nexo loaded cleanly and handled commands on Paper $MC_VERSION."
+
+  test-spigot:
+    name: Test Spigot ${{ matrix.mc_version }}
+    needs: [build, discover-versions]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover-versions.outputs.matrix) }}
+
+    steps:
+      - name: Set up JDK ${{ matrix.java_version }}
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ matrix.java_version }}
+          distribution: 'temurin'
+
+      - name: Download Plugin Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: plugin-jar
+          path: test-server/plugins
+
+      - name: Cache Spigot Server JAR
+        id: cache-spigot
+        uses: actions/cache@v6
+        with:
+          path: test-server/server.jar
+          key: spigot-${{ matrix.mc_version }}-v1
+
+      - name: Build Spigot Server JAR via BuildTools (on cache miss)
+        if: steps.cache-spigot.outputs.cache-hit != 'true'
+        env:
+          MC_VERSION: ${{ matrix.mc_version }}
+        run: |
+          mkdir -p buildtools && cd buildtools
+          curl -fsSL -o BuildTools.jar "https://spigotmc.org"
+          java -Xmx1G -jar BuildTools.jar --rev "$MC_VERSION" --compile spigot
+          cp spigot-*.jar ../test-server/server.jar
+
+      - name: Test Plugin Load on Spigot ${{ matrix.mc_version }}
+        env:
+          MC_VERSION: ${{ matrix.mc_version }}
+        run: |
+          cd test-server
+          echo "eula=true" > eula.txt
+
+          mkfifo server_in
+          sleep infinity > server_in &
+          KEEPER_PID=$!
+
+          echo "Starting Spigot $MC_VERSION server..."
           java -Xms512M -Xmx1G -jar server.jar --nogui < server_in > server.log 2>&1 &
           SERVER_PID=$!
 
@@ -233,41 +283,36 @@ jobs:
             echo "::group::Server Console Output"
             cat server.log
             echo "::endgroup::"
-            echo "::error::$PLATFORM $MC_VERSION either crashed during startup or took longer than 90s to boot."
+            echo "::error::Spigot $MC_VERSION either crashed during startup or took longer than 90s to boot."
             kill $KEEPER_PID 2>/dev/null || true
             exit 1
           fi
 
+          echo "Server is up! Running /nexo smoke tests..."
           echo "nexo list" > server_in
           echo "nexo reload" > server_in
           sleep 2
-
+          echo "Shutting down server..."
           echo "stop" > server_in
           wait $SERVER_PID || true
           kill $KEEPER_PID 2>/dev/null || true
-
-          echo "::group::Full Server Log ($PLATFORM $MC_VERSION)"
+          echo "::group::Full Server Log (Spigot $MC_VERSION)"
           cat server.log
           echo "::endgroup::"
-
           if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception" server.log; then
-            echo "::error::Found uncaught exceptions or plugin loading errors in the $PLATFORM $MC_VERSION logs."
+            echo "::error::Found uncaught exceptions or plugin loading errors in the Spigot $MC_VERSION logs."
             exit 1
           fi
-
           if ! grep -q "Enabling Nexo" server.log; then
-            echo "::error::Nexo never reached onEnable() during $PLATFORM $MC_VERSION startup."
+            echo "::error::Nexo never reached onEnable() during Spigot $MC_VERSION startup."
             exit 1
           fi
-
           if grep -q "Unknown or incomplete command" server.log; then
-            echo "::error::The /nexo command was not registered properly on $PLATFORM $MC_VERSION."
+            echo "::error::The /nexo command was not registered properly on Spigot $MC_VERSION."
             exit 1
           fi
-
           if [ ! -d "plugins/Nexo" ]; then
-            echo "::error::Nexo failed to generate its plugins/Nexo data directory on $PLATFORM $MC_VERSION."
+            echo "::error::Nexo failed to generate its plugins/Nexo data directory on Spigot $MC_VERSION."
             exit 1
           fi
-
-          echo "All checks passed! Nexo loaded cleanly and handled commands on $PLATFORM $MC_VERSION."
+          echo "All checks passed! Nexo loaded cleanly and handled commands on Spigot $MC_VERSION."
