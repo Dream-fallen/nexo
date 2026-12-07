@@ -1,7 +1,7 @@
 name: Nexo
 version: ${project.version}
 main: com.dreamfallen.nexo.NexoPlugin
-api-version: '1.20'
+api-version: '1.20.6'
 description: Modern Python/JavaScript scripting engine for PaperMC
 authors: [Dreamfallen]
 
