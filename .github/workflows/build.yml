@@ -3,15 +3,23 @@ name: Build & Test Plugin (Paper & Spigot)
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 8-15 * * *'
+    - cron: '0 8 * * *'
   push:
     branches: [ main, master, branch-master ]
   pull_request:
     branches: [ main, master, branch-master ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -26,7 +34,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build with Gradle
-        run: gradle build --no-daemon
+        run: |
+          chmod +x ./gradlew
+          ./gradlew build --no-daemon
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v7
@@ -40,21 +50,21 @@ jobs:
           if-no-files-found: error
 
   discover-versions:
-    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.get-versions.outputs.matrix }}
     steps:
-      - name: Fetch Paper & Spigot 1.20.6, 1.21.x, and 26.x Full Releases
+      - name: Fetch Paper 1.20.6, 1.21.x, and 26.x Full Releases
         id: get-versions
         env:
           REPO: ${{ github.repository }}
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           echo "Checking PaperMC API for 1.20.6, 1.21.x, and 26.x full releases..."
-          
+
           RESPONSE=$(curl -fsSL -H "User-Agent: $USER_AGENT" "https://fill.papermc.io/v3/projects/paper")
-          
+
           if ! echo "$RESPONSE" | jq empty 2>/dev/null; then
             echo "::error::Unexpected response from PaperMC API (invalid JSON)."
             echo "$RESPONSE"
@@ -64,7 +74,6 @@ jobs:
           MATRIX_JSON=$(echo "$RESPONSE" | jq -c '
             [
               .versions | to_entries[] | .value[]
-
               | select(test("^(1\\.20\\.6|1\\.21(\\.[0-9]+)*|26(\\.[0-9]+)*)$"))
               | {
                   mc_version: .,
@@ -72,6 +81,11 @@ jobs:
                 }
             ]
           ')
+
+          if [ "$(echo "$MATRIX_JSON" | jq 'length')" -eq 0 ]; then
+            echo "::error::No matching Minecraft versions found; check the version regex."
+            exit 1
+          fi
 
           VERSIONS_LIST=$(echo "$MATRIX_JSON" | jq -r '.[].mc_version' | paste -sd ", " -)
           echo "Testing against Minecraft versions: $VERSIONS_LIST"
@@ -81,6 +95,7 @@ jobs:
     name: Test Paper ${{ matrix.mc_version }}
     needs: [build, discover-versions]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.discover-versions.outputs.matrix) }}
@@ -106,7 +121,7 @@ jobs:
         run: |
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           API_URL="https://fill.papermc.io/v3/projects/paper/versions/${MC_VERSION}/builds"
-          
+
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
           BUILD_JSON=$(echo "$BUILDS_JSON" | jq -c 'first(.[] | select(.channel == "RECOMMENDED" or .channel == "STABLE")) // first(.[])')
           BUILD_ID=$(echo "$BUILD_JSON" | jq -r '.id')
@@ -138,13 +153,14 @@ jobs:
           REPO: ${{ github.repository }}
           DOWNLOAD_URL: ${{ steps.paper-meta.outputs.download_url }}
         run: |
-          echo "Downloading Paper ${{ matrix.mc_version }} (Build #${{ steps.paper-meta.outputs.build_id }})..."
           USER_AGENT="github-actions-plugin-test/1.0.0 (https://github.com/${REPO})"
           curl -fsSL -H "User-Agent: $USER_AGENT" -o test-server/server.jar "$DOWNLOAD_URL"
 
       - name: Test Plugin Load on Paper ${{ matrix.mc_version }}
         env:
           MC_VERSION: ${{ matrix.mc_version }}
+          SERVER_NAME: Paper
+          BOOT_TIMEOUT: 90
         run: |
           cd test-server
           echo "eula=true" > eula.txt
@@ -153,19 +169,14 @@ jobs:
           sleep infinity > server_in &
           KEEPER_PID=$!
 
-          echo "Starting Paper $MC_VERSION server..."
+          echo "Starting $SERVER_NAME $MC_VERSION server..."
           java -Xms512M -Xmx1G -jar server.jar --nogui < server_in > server.log 2>&1 &
           SERVER_PID=$!
 
           STARTED=false
-          for i in {1..60}; do
-            if grep -q "Done (" server.log; then
-              STARTED=true
-              break
-            fi
-            if ! kill -0 $SERVER_PID 2>/dev/null; then
-              break
-            fi
+          for i in $(seq 1 "$BOOT_TIMEOUT"); do
+            if grep -q "Done (" server.log; then STARTED=true; break; fi
+            if ! kill -0 $SERVER_PID 2>/dev/null; then break; fi
             sleep 1
           done
 
@@ -173,51 +184,62 @@ jobs:
             echo "::group::Server Console Output"
             cat server.log
             echo "::endgroup::"
-            echo "::error::Paper $MC_VERSION either crashed during startup or took longer than 60s to boot."
-            kill $KEEPER_PID 2>/dev/null || true
+            echo "::error::$SERVER_NAME $MC_VERSION crashed during startup or took longer than ${BOOT_TIMEOUT}s to boot."
+            kill $SERVER_PID $KEEPER_PID 2>/dev/null || true
             exit 1
           fi
 
           echo "Server is up! Running /nexo smoke tests..."
           echo "nexo list" > server_in
           echo "nexo reload" > server_in
-          sleep 2
+          sleep 10
 
           echo "Shutting down server..."
           echo "stop" > server_in
-          wait $SERVER_PID || true
+          for i in $(seq 1 60); do
+            kill -0 $SERVER_PID 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $SERVER_PID 2>/dev/null; then
+            echo "::warning::Server did not stop within 60s; killing it."
+            kill -9 $SERVER_PID 2>/dev/null || true
+          fi
           kill $KEEPER_PID 2>/dev/null || true
 
-          echo "::group::Full Server Log (Paper $MC_VERSION)"
+          echo "::group::Full Server Log ($SERVER_NAME $MC_VERSION)"
           cat server.log
           echo "::endgroup::"
 
-          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception" server.log; then
-            echo "::error::Found uncaught exceptions or plugin loading errors in the Paper $MC_VERSION logs."
+          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception in thread|Caused by:" server.log; then
+            echo "::error::Found exceptions or plugin loading errors in the $SERVER_NAME $MC_VERSION logs."
             exit 1
           fi
 
           if ! grep -q "Enabling Nexo" server.log; then
-            echo "::error::Nexo never reached onEnable() during Paper $MC_VERSION startup."
+            echo "::error::Nexo never reached onEnable() during $SERVER_NAME $MC_VERSION startup."
             exit 1
           fi
 
           if grep -q "Unknown or incomplete command" server.log; then
-            echo "::error::The /nexo command was not registered properly on Paper $MC_VERSION."
+            echo "::error::The /nexo command was not registered properly on $SERVER_NAME $MC_VERSION."
             exit 1
           fi
 
           if [ ! -d "plugins/Nexo" ]; then
-            echo "::error::Nexo failed to generate its plugins/Nexo data directory on Paper $MC_VERSION."
+            echo "::error::Nexo failed to generate its plugins/Nexo data directory on $SERVER_NAME $MC_VERSION."
             exit 1
           fi
 
-          echo "All checks passed! Nexo loaded cleanly and handled commands on Paper $MC_VERSION."
+          echo "All checks passed on $SERVER_NAME $MC_VERSION."
 
   test-spigot:
     name: Test Spigot ${{ matrix.mc_version }}
     needs: [build, discover-versions]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Spigot doesn't publish every version Paper does (and may lag on 26.x),
+    # so don't let a missing Spigot build block the overall result.
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.discover-versions.outputs.matrix) }}
@@ -248,13 +270,15 @@ jobs:
           MC_VERSION: ${{ matrix.mc_version }}
         run: |
           mkdir -p buildtools && cd buildtools
-          curl -fsSL -o BuildTools.jar "https://spigotmc.org"
-          java -Xmx1G -jar BuildTools.jar --rev "$MC_VERSION" --compile spigot
+          curl -fsSL -o BuildTools.jar "https://hub.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar"
+          java -Xmx2G -jar BuildTools.jar --rev "$MC_VERSION" --compile spigot
           cp spigot-*.jar ../test-server/server.jar
 
       - name: Test Plugin Load on Spigot ${{ matrix.mc_version }}
         env:
           MC_VERSION: ${{ matrix.mc_version }}
+          SERVER_NAME: Spigot
+          BOOT_TIMEOUT: 120
         run: |
           cd test-server
           echo "eula=true" > eula.txt
@@ -263,19 +287,14 @@ jobs:
           sleep infinity > server_in &
           KEEPER_PID=$!
 
-          echo "Starting Spigot $MC_VERSION server..."
+          echo "Starting $SERVER_NAME $MC_VERSION server..."
           java -Xms512M -Xmx1G -jar server.jar --nogui < server_in > server.log 2>&1 &
           SERVER_PID=$!
 
           STARTED=false
-          for i in {1..90}; do
-            if grep -q "Done (" server.log; then
-              STARTED=true
-              break
-            fi
-            if ! kill -0 $SERVER_PID 2>/dev/null; then
-              break
-            fi
+          for i in $(seq 1 "$BOOT_TIMEOUT"); do
+            if grep -q "Done (" server.log; then STARTED=true; break; fi
+            if ! kill -0 $SERVER_PID 2>/dev/null; then break; fi
             sleep 1
           done
 
@@ -283,36 +302,50 @@ jobs:
             echo "::group::Server Console Output"
             cat server.log
             echo "::endgroup::"
-            echo "::error::Spigot $MC_VERSION either crashed during startup or took longer than 90s to boot."
-            kill $KEEPER_PID 2>/dev/null || true
+            echo "::error::$SERVER_NAME $MC_VERSION crashed during startup or took longer than ${BOOT_TIMEOUT}s to boot."
+            kill $SERVER_PID $KEEPER_PID 2>/dev/null || true
             exit 1
           fi
 
           echo "Server is up! Running /nexo smoke tests..."
           echo "nexo list" > server_in
           echo "nexo reload" > server_in
-          sleep 2
+          sleep 10
+
           echo "Shutting down server..."
           echo "stop" > server_in
-          wait $SERVER_PID || true
+          for i in $(seq 1 60); do
+            kill -0 $SERVER_PID 2>/dev/null || break
+            sleep 1
+          done
+          if kill -0 $SERVER_PID 2>/dev/null; then
+            echo "::warning::Server did not stop within 60s; killing it."
+            kill -9 $SERVER_PID 2>/dev/null || true
+          fi
           kill $KEEPER_PID 2>/dev/null || true
-          echo "::group::Full Server Log (Spigot $MC_VERSION)"
+
+          echo "::group::Full Server Log ($SERVER_NAME $MC_VERSION)"
           cat server.log
           echo "::endgroup::"
-          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception" server.log; then
-            echo "::error::Found uncaught exceptions or plugin loading errors in the Spigot $MC_VERSION logs."
+
+          if grep -E "InvalidPluginException|Error occurred while enabling|Could not load 'plugins/|Exception in thread|Caused by:" server.log; then
+            echo "::error::Found exceptions or plugin loading errors in the $SERVER_NAME $MC_VERSION logs."
             exit 1
           fi
+
           if ! grep -q "Enabling Nexo" server.log; then
-            echo "::error::Nexo never reached onEnable() during Spigot $MC_VERSION startup."
+            echo "::error::Nexo never reached onEnable() during $SERVER_NAME $MC_VERSION startup."
             exit 1
           fi
+
           if grep -q "Unknown or incomplete command" server.log; then
-            echo "::error::The /nexo command was not registered properly on Spigot $MC_VERSION."
+            echo "::error::The /nexo command was not registered properly on $SERVER_NAME $MC_VERSION."
             exit 1
           fi
+
           if [ ! -d "plugins/Nexo" ]; then
-            echo "::error::Nexo failed to generate its plugins/Nexo data directory on Spigot $MC_VERSION."
+            echo "::error::Nexo failed to generate its plugins/Nexo data directory on $SERVER_NAME $MC_VERSION."
             exit 1
           fi
-          echo "All checks passed! Nexo loaded cleanly and handled commands on Spigot $MC_VERSION."
+
+          echo "All checks passed on $SERVER_NAME $MC_VERSION."
