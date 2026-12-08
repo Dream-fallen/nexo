@@ -7,7 +7,7 @@ import com.dreamfallen.nexo.bridge.PaperBridge.SenderWrapper
 import com.dreamfallen.nexo.runtime.interpreter.Interpreter
 import com.dreamfallen.nexo.runtime.interpreter.ModuleRegistry
 import com.dreamfallen.nexo.runtime.loader.ScriptLoader
-import io.papermc.paper.event.player.AsyncChatEvent
+import io.papermc.paper.event.player.AsyncPlayerChatEvent
 import net.kyori.adventure.platform.bukkit.BukkitAudiences
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
@@ -74,7 +74,7 @@ class NexoPlugin : JavaPlugin(), Listener {
     }
 
     private fun printStartupBanner(scriptCount: Int) {
-        val version = pluginMeta.version
+        val version = description.version
         val cmdCount = interpreter.registeredCommands().size
         val evtCount = interpreter.registeredEvents().size
         val schedCount = interpreter.registeredSchedules().size
@@ -146,7 +146,7 @@ class NexoPlugin : JavaPlugin(), Listener {
         scheduledTasks.clear()
 
         val nexoBadge = multiGradientBadge(
-            text = "  NEXO v${pluginMeta.version}  ",
+            text = "  NEXO v${description.version}  ",
             colors = listOf(
                 Triple(30, 27, 75),
                 Triple(3, 105, 161),
@@ -415,7 +415,7 @@ class NexoPlugin : JavaPlugin(), Listener {
         safeDispatch("player_quit", EventWrapper(e))
 
     @EventHandler
-    fun onChat(e: AsyncChatEvent) {
+    fun onChat(e: AsyncPlayerChatEvent) {
         val message = PlainTextComponentSerializer
             .plainText()
             .serialize(e.message())
@@ -426,7 +426,7 @@ class NexoPlugin : JavaPlugin(), Listener {
                 e,
                 mapOf(
                     "player" to PlayerWrapper(e.player),
-                    "message" to message
+                    "message" to e.message
                 )
             )
         )
