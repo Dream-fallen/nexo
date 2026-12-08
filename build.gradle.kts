@@ -27,6 +27,11 @@ kotlin {
 }
 
 tasks {
+    test {
+        useJUnitPlatform()
+        failOnNoDiscoveredTests = false
+    }
+
     processResources {
         val props = mapOf("version" to version)
         inputs.properties(props)
