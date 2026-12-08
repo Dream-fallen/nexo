@@ -8,6 +8,7 @@ import com.dreamfallen.nexo.runtime.interpreter.Interpreter
 import com.dreamfallen.nexo.runtime.interpreter.ModuleRegistry
 import com.dreamfallen.nexo.runtime.loader.ScriptLoader
 import io.papermc.paper.event.player.AsyncChatEvent
+import net.kyori.adventure.platform.bukkit.BukkitAudiences
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
@@ -35,6 +36,7 @@ class NexoPlugin : JavaPlugin(), Listener {
     private val scheduledTasks = mutableListOf<BukkitTask>()
     private val registeredDynamicCommands = mutableSetOf<String>()
     private val miniMessage = MiniMessage.miniMessage()
+    private lateinit var adventure: BukkitAudiences
 
     private object Ansi {
         const val RESET = "\u001B[0m"
@@ -62,6 +64,7 @@ class NexoPlugin : JavaPlugin(), Listener {
 
         loader = ScriptLoader(scriptsDir, logger)
         interpreter = Interpreter(PaperBridge.createGlobals(logger), moduleRegistry)
+        adventure = BukkitAudiences.create(this)
 
         server.pluginManager.registerEvents(this, this)
 
@@ -163,6 +166,10 @@ class NexoPlugin : JavaPlugin(), Listener {
             "$nexoBadge $disabledBadge ${Ansi.GRAY}|${Ansi.RESET} " +
                 "${Ansi.AMBER}All tasks cancelled and scripts unloaded.${Ansi.RESET}"
         )
+
+        if (::adventure.isInitialized) {
+            adventure.close()
+        }
     }
 
     fun reloadScripts(): Int {
@@ -320,7 +327,7 @@ class NexoPlugin : JavaPlugin(), Listener {
         when (subcommand) {
             "reload" -> {
                 val count = reloadScripts()
-                sender.sendMessage(
+                adventure.sender(sender).sendMessage(
                     miniMessage.deserialize(
                         "$prefix <color:#34D399>Reloaded " +
                             "<color:#38BDF8>$count script(s).</color>"
@@ -338,7 +345,7 @@ class NexoPlugin : JavaPlugin(), Listener {
                     .joinToString(", ") { "<color:#A78BFA>$it</color>" }
                     .ifEmpty { "<dark_gray>none</dark_gray>" }
 
-                sender.sendMessage(
+                adventure.sender(sender).sendMessage(
                     miniMessage.deserialize(
                         "$prefix <color:#38BDF8>Events:</color> $events " +
                             "<dark_gray>|</dark_gray> " +
@@ -348,7 +355,7 @@ class NexoPlugin : JavaPlugin(), Listener {
             }
 
             else -> {
-                sender.sendMessage(
+                adventure.sender(sender).sendMessage(
                     miniMessage.deserialize(
                         "$prefix <color:#FBBF24>Usage:</color> " +
                             "<color:#38BDF8>/nexo " +
