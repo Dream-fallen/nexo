@@ -13,6 +13,7 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.command.Command
+import org.bukkit.command.CommandMap
 import org.bukkit.command.CommandSender
 import org.bukkit.command.defaults.BukkitCommand
 import org.bukkit.entity.Player
@@ -208,7 +209,7 @@ class NexoPlugin : JavaPlugin(), Listener {
     }
 
     private fun syncDynamicCommands() {
-        val commandMap = server.commandMap
+        val commandMap = getCommandMap()
 
         for ((name, cmdData) in interpreter.registeredCommands()) {
             if (!registeredDynamicCommands.add(name.lowercase())) {
@@ -255,6 +256,30 @@ class NexoPlugin : JavaPlugin(), Listener {
             }
 
             commandMap.register("nexo", bukkitCommand)
+        }
+    }
+
+    private fun getCommandMap(): CommandMap {
+        try {
+            return server.commandMap
+        } catch (e: LinkageError) {
+            val bukkitServer = Bukkit.getServer()
+            var serverClass: Class<*>? = bukkitServer.javaClass
+
+            while (serverClass != null) {
+                try {
+                    val field = serverClass.getDeclaredField("commandMap")
+                    field.isAccessible = true
+                    return field.get(bukkitServer) as CommandMap
+                } catch (_: NoSuchFieldException) {
+                    serverClass = serverClass.superclass
+                }
+            }
+
+            throw IllegalStateException(
+                "Could not find the server command map through reflection.",
+                e
+            )
         }
     }
 
