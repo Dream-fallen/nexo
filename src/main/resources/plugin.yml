@@ -1,1 +1,12 @@
 # 1.20.6+ plugin manifest
+name: Nexo
+version: '${version}'
+main: me.dreamfallen.nexo.NexoPlugin
+api-version: '1.20'
+authors: [ Dream-fallen ]
+description: Modern Python & JavaScript scripting engine for Spigot & Paper servers.
+commands:
+  nexo:
+    description: Main command for Nexo scripting engine
+    usage: /<command> <reload|list|info>
+    permission: nexo.admin
