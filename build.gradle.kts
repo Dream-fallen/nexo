@@ -18,6 +18,7 @@ dependencies {
     implementation(platform(libs.adventure.bom))
     implementation(libs.adventure.api)
     implementation(libs.adventure.platform.bukkit)
+    implementation("net.kyori:adventure-text-minimessage")
 
     implementation(kotlin("stdlib"))
 }
