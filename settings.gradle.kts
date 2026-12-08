@@ -1,1 +1,1 @@
-
+// Root project name ("Nexo")
