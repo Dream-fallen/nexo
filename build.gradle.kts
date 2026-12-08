@@ -9,7 +9,7 @@ version = "0.1.0"
 
 repositories {
     mavenCentral()
-    maven("https://spigotmc.org")
+    maven("https://hub.spigotmc.org/nexus/content/groups/public/")
 }
 
 dependencies {
