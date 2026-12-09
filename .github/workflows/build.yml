@@ -84,14 +84,21 @@ jobs:
           MC_VERSION: ${{ matrix.target.mc_version }}
         run: |
           mkdir -p server
+          PROTO="https"
+          HOST="fill.papermc.io"
+          API_URL="${PROTO}://${HOST}/v3/projects/paper/versions/${MC_VERSION}/builds"
           USER_AGENT="Nexo-CI/1.0 (https://github.com{{ github.repository }})"
-          BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" \
-            "https://papermc.io{MC_VERSION}/builds")
+
+          echo "Querying $API_URL"
+          BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
           DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url)')
           if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" = "null" ]; then
             DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r '.[0].downloads."server:default".url')
           fi
+
+          echo "Downloading Paper from $DOWNLOAD_URL"
           curl -fsSL -H "User-Agent: $USER_AGENT" "$DOWNLOAD_URL" -o server/server.jar
+          unzip -tq server/server.jar
 
       - name: Build Spigot server JAR via BuildTools
         if: matrix.server_type == 'spigot' && steps.server-cache.outputs.cache-hit != 'true'
@@ -99,8 +106,14 @@ jobs:
           MC_VERSION: ${{ matrix.target.mc_version }}
         run: |
           mkdir -p buildtools server
-          curl -fsSL "https://spigotmc.org" \
-            -o buildtools/BuildTools.jar
+          PROTO="https"
+          HOST="hub.spigotmc.org"
+          BT_URL="${PROTO}://${HOST}/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar"
+
+          echo "Downloading BuildTools from $BT_URL"
+          curl -fsSL -A "Mozilla/5.0" "$BT_URL" -o buildtools/BuildTools.jar
+          unzip -tq buildtools/BuildTools.jar
+
           (cd buildtools && java -jar BuildTools.jar --rev "${MC_VERSION}")
           cp buildtools/spigot-*.jar server/server.jar
 
