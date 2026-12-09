@@ -81,7 +81,7 @@ jobs:
         with:
           path: server/server.jar
           key: mc-server-${{ matrix.server_type }}-${{ matrix.target.mc_version }}-v2
-
+          
       - name: Fetch Paper server JAR
         if: matrix.server_type == 'paper' && steps.server-cache.outputs.cache-hit != 'true'
         env:
@@ -94,9 +94,7 @@ jobs:
           USER_AGENT="Nexo-CI/1.0 (https://github.com{{ github.repository }})"
 
           # Resolve exact version or latest patch matching PAPER_VERSION prefix
-          RESOLVED_VER=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$BASE_URL" \
-
-            | jq -r --arg v "$PAPER_VERSION" '[.versions | to_entries[].value[] | select(. == $v or startswith($v + "."))] | last // $v')
+          RESOLVED_VER=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$BASE_URL" | jq -r --arg v "$PAPER_VERSION" '[.versions | to_entries[].value[] | select(. == $v or startswith($v + "."))] | last // $v')
 
           API_URL="${BASE_URL}/versions/${RESOLVED_VER}/builds"
           echo "Querying $API_URL"
@@ -108,6 +106,7 @@ jobs:
 
           curl -fsSL -H "User-Agent: $USER_AGENT" "$DOWNLOAD_URL" -o server/server.jar
           unzip -tq server/server.jar
+
 
       - name: Build Spigot server JAR via BuildTools
         if: matrix.server_type == 'spigot' && steps.server-cache.outputs.cache-hit != 'true'
