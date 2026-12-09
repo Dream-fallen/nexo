@@ -691,4 +691,3 @@ private fun removePdc(pdc: PersistentDataContainer, key: String) {
     pdc.remove(NamespacedKey(plugin, key.lowercase()))
 }
 }
-```Fixed the indentation of the supplied Kotlin code.
