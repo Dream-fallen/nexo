@@ -13,6 +13,8 @@ import org.bukkit.event.Listener
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ScriptManager(
     private val plugin: JavaPlugin,
@@ -129,10 +131,10 @@ class ScriptContext(
     private val scriptManager: ScriptManager
 ) {
     val exports = ConcurrentHashMap<String, NexoValue>()
-    private val taskIds = mutableListOf<Int>()
-    private val listeners = mutableListOf<Listener>()
-    private val cleanupHooks = mutableListOf<() -> Unit>()
-    private val onLoadHooks = mutableListOf<() -> Unit>()
+    private val taskIds = CopyOnWriteArrayList<Int>()
+    private val listeners = CopyOnWriteArrayList<Listener>()
+    private val cleanupHooks = CopyOnWriteArrayList<() -> Unit>()
+    private val onLoadHooks = CopyOnWriteArrayList<() -> Unit>()
 
     // Bridge hooks injected by bukkit/ layer
     var eventBinder: ((Stmt.EventDecl, Interpreter, Environment) -> Listener)? = null
@@ -256,36 +258,63 @@ class ScriptContext(
 /**
  * Simple YAML-backed persistent variable store that survives /nexo reload and server restarts.
  */
-class JsonPersistentStore(private val file: File) : Environment.PersistentBackingStore {
+class JsonPersistentStore(
+    private val plugin: JavaPlugin,
+    private val file: File
+) : Environment.PersistentBackingStore {
     private val cache = ConcurrentHashMap<String, NexoValue>()
-    private var yaml = YamlConfiguration()
+    private val dirty = AtomicBoolean(false)
+    private var flushTaskId = -1
+
+    fun startAutoSave() {
+        if (flushTaskId != -1) return
+        // Flush dirty changes asynchronously every 30 seconds (600 ticks)
+        flushTaskId = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, Runnable {
+            if (dirty.compareAndSet(true, false)) {
+                writeToDisk()
+            }
+        }, 600L, 600L).taskId
+    }
+
+    fun stopAndFlush() {
+        if (flushTaskId != -1) {
+            Bukkit.getScheduler().cancelTask(flushTaskId)
+            flushTaskId = -1
+        }
+        if (dirty.compareAndSet(true, false)) {
+            writeToDisk()
+        }
+    }
 
     fun load() {
         cache.clear()
         if (!file.exists()) return
-        yaml = YamlConfiguration.loadConfiguration(file)
+        val yaml = YamlConfiguration.loadConfiguration(file)
         for (key in yaml.getKeys(false)) {
             cache[key] = NexoValue.of(yaml.get(key))
         }
     }
 
-    fun save() {
-        file.parentFile?.mkdirs()
+    fun save() = writeToDisk()
+
+    private fun writeToDisk() {
+        val snapshot = YamlConfiguration()
         for ((k, v) in cache) {
-            yaml.set(k, serialize(v))
+            snapshot.set(k, serialize(v))
         }
-        yaml.save(file)
+        runCatching {
+            file.parentFile?.mkdirs()
+            snapshot.save(file)
+        }.onFailure {
+            plugin.logger.warning("[Nexo] Failed to save persistent_vars.yml: ${it.message}")
+        }
     }
 
     override fun get(key: String): NexoValue? = cache[key]
 
     override fun set(key: String, value: NexoValue) {
         cache[key] = value
-        yaml.set(key, serialize(value))
-        runCatching {
-            file.parentFile?.mkdirs()
-            yaml.save(file)
-        }
+        dirty.set(true) // Marks dirty instead of blocking the main thread
     }
 
     private fun serialize(v: NexoValue): Any? = when (v) {
@@ -297,4 +326,4 @@ class JsonPersistentStore(private val file: File) : Environment.PersistentBackin
         is NexoValue.MapVal -> v.entries.mapValues { serialize(it.value) }
         else -> v.toString()
     }
-    
+}
