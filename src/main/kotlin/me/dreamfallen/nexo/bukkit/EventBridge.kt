@@ -227,7 +227,7 @@ companion object {
     )
 
     @Suppress("DEPRECATION")
-    private val EVENT_MAP: Map<String, List<Class<out Event>>> = mapOf(
+    private val EVENT_MAP: Map<String, List<Class<out Event>>> = mapOf<String, List<Class<out Event>>>(
         // Server & Commands
         "server_load" to listOf(ServerLoadEvent::class.java),
         "command" to listOf(
