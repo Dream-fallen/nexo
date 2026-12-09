@@ -263,34 +263,38 @@ class JsonPersistentStore(private val file: File) : Environment.PersistentBackin
     fun load() {
         cache.clear()
         if (!file.exists()) return
-yaml = YamlConfiguration.loadConfiguration(file)
-for (key in yaml.getKeys(false)) {
-cache[key] = NexoValue.of(yaml.get(key))
-}
-}
-fun save() {
-file.parentFile?.mkdirs()
-for ((k, v) in cache) {
-yaml.set(k, serialize(v))
-}
-yaml.save(file)
-}
-override fun get(key: String): NexoValue? = cache[key]
-override fun set(key: String, value: NexoValue) {
-cache[key] = value
-yaml.set(key, serialize(value))
-runCatching {
-file.parentFile?.mkdirs()
-yaml.save(file)
-}
-}
-private fun serialize(v: NexoValue): Any? = when (v) {
-is NexoValue.Null -> null
-is NexoValue.Bool -> v.value
-is NexoValue.Num -> if (v.isInt()) v.asLong() else v.value
-is NexoValue.Str -> v.value
-is NexoValue.ListVal -> v.elements.map { serialize(it) }
-is NexoValue.MapVal -> v.entries.mapValues { serialize(it.value) }
-else -> v.toString()
-}
-}
+        yaml = YamlConfiguration.loadConfiguration(file)
+        for (key in yaml.getKeys(false)) {
+            cache[key] = NexoValue.of(yaml.get(key))
+        }
+    }
+
+    fun save() {
+        file.parentFile?.mkdirs()
+        for ((k, v) in cache) {
+            yaml.set(k, serialize(v))
+        }
+        yaml.save(file)
+    }
+
+    override fun get(key: String): NexoValue? = cache[key]
+
+    override fun set(key: String, value: NexoValue) {
+        cache[key] = value
+        yaml.set(key, serialize(value))
+        runCatching {
+            file.parentFile?.mkdirs()
+            yaml.save(file)
+        }
+    }
+
+    private fun serialize(v: NexoValue): Any? = when (v) {
+        is NexoValue.Null -> null
+        is NexoValue.Bool -> v.value
+        is NexoValue.Num -> if (v.isInt()) v.asLong() else v.value
+        is NexoValue.Str -> v.value
+        is NexoValue.ListVal -> v.elements.map { serialize(it) }
+        is NexoValue.MapVal -> v.entries.mapValues { serialize(it.value) }
+        else -> v.toString()
+    }
+    
