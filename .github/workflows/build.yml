@@ -1,5 +1,5 @@
-# Zero-terminal Gradle CI workflow
-name: Build Nexo Plugin
+# Zero-terminal Gradle CI & Multi-Version Server Test Workflow
+name: Build & Test Nexo Plugin
 
 on:
   push:
@@ -34,3 +34,104 @@ jobs:
         with:
           name: Nexo-Plugin
           path: build/libs/*.jar
+
+  test-servers:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        server_type: [ paper, spigot ]
+        include:
+          - mc_version: "1.20.6"
+            java_version: "21"
+          - mc_version: "1.21"
+            java_version: "21"
+          - mc_version: "1.21.2"
+            java_version: "21"
+          - mc_version: "1.21.4"
+            java_version: "21"
+          - mc_version: "1.21.5"
+            java_version: "21"
+          - mc_version: "1.21.6"
+            java_version: "21"
+          - mc_version: "1.21.9"
+            java_version: "21"
+          - mc_version: "1.21.11"
+            java_version: "21"
+          - mc_version: "26.1"
+            java_version: "25"
+          - mc_version: "26.2"
+            java_version: "25"
+          - mc_version: "26.3"
+            java_version: "25"
+          - mc_version: "26.4"
+            java_version: "25"
+
+    name: Test (${{ matrix.server_type }} ${{ matrix.mc_version }} / Java ${{ matrix.java_version }})
+
+    steps:
+      - name: Set up Java ${{ matrix.java_version }}
+        uses: actions/setup-java@v6
+        with:
+          java-version: ${{ matrix.java_version }}
+          distribution: 'temurin'
+
+      - name: Download built Nexo plugin
+        uses: actions/download-artifact@v5
+        with:
+          name: Nexo-Plugin
+          path: server/plugins
+
+      - name: Cache server JAR (${{ matrix.server_type }}-${{ matrix.mc_version }})
+        id: server-cache
+        uses: actions/cache@v4
+        with:
+          path: server/server.jar
+          key: mc-server-${{ matrix.server_type }}-${{ matrix.mc_version }}-v1
+
+      - name: Fetch Paper server JAR
+        if: matrix.server_type == 'paper' && steps.server-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p server
+          USER_AGENT="Nexo-CI/1.0 (https://github.com{{ github.repository }})"
+          BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" \
+            "https://papermc.io{{ matrix.mc_version }}/builds")
+          DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url)')
+          if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" = "null" ]; then
+            DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r '.[0].downloads."server:default".url')
+          fi
+          curl -fsSL -H "User-Agent: $USER_AGENT" "$DOWNLOAD_URL" -o server/server.jar
+
+      - name: Build Spigot server JAR via BuildTools
+        if: matrix.server_type == 'spigot' && steps.server-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p buildtools server
+          curl -fsSL "https://spigotmc.org" \
+            -o buildtools/BuildTools.jar
+          (cd buildtools && java -jar BuildTools.jar --rev "${{ matrix.mc_version }}")
+          cp buildtools/spigot-*.jar server/server.jar
+
+      - name: Run headless server & verify Nexo loads
+        working-directory: server
+        run: |
+          echo "eula=true" > eula.txt
+          cat << 'EOF' > server.properties
+          online-mode=false
+          server-port=25565
+          spawn-protection=0
+          view-distance=2
+          simulation-distance=2
+          enable-status=false
+          sync-chunk-writes=false
+          EOF
+
+          set -o pipefail
+          (
+            sleep 35
+            echo "nexo info"
+            echo "stop"
+          ) | timeout 180s java -Xms1G -Xmx2G -jar server.jar --nogui | tee server.log
+
+          grep -q "Nexo v.* enabled!" server.log
+          ! grep -E "Error occurred while enabling Nexo|Could not load 'plugins/" server.log
