@@ -43,22 +43,26 @@ jobs:
       matrix:
         server_type: [ paper, spigot ]
         target:
-          - { mc_version: "1.20.6",  java_version: "21" }
-          - { mc_version: "1.21",    java_version: "21" }
-          - { mc_version: "1.21.2",  java_version: "21" }
-          - { mc_version: "1.21.4",  java_version: "21" }
-          - { mc_version: "1.21.5",  java_version: "21" }
-          - { mc_version: "1.21.6",  java_version: "21" }
-          - { mc_version: "1.21.9",  java_version: "21" }
-          - { mc_version: "1.21.11", java_version: "21" }
-          - { mc_version: "26.1",    java_version: "25" }
-          - { mc_version: "26.2",    java_version: "25" }
-          - { mc_version: "26.3",    java_version: "25" }
-          - { mc_version: "26.4",    java_version: "25" }
+          - { mc_version: "1.20.6",  paper_version: "1.20.6",  java_version: "21" }
+          - { mc_version: "1.21",    paper_version: "1.21",    java_version: "21" }
+          - { mc_version: "1.21.2",  paper_version: "1.21.3",  java_version: "21" }
+          - { mc_version: "1.21.4",  paper_version: "1.21.4",  java_version: "21" }
+          - { mc_version: "1.21.5",  paper_version: "1.21.5",  java_version: "21" }
+          - { mc_version: "1.21.6",  paper_version: "1.21.6",  java_version: "21" }
+          - { mc_version: "1.21.9",  paper_version: "1.21.10", java_version: "21" }
+          - { mc_version: "1.21.11", paper_version: "1.21.11", java_version: "21" }
+          - { mc_version: "26.1",    paper_version: "26.1.2",  java_version: "25" }
+          - { mc_version: "26.2",    paper_version: "26.2",    java_version: "25" }
+          - { mc_version: "26.3",    paper_version: "26.3",    java_version: "25" }
+          - { mc_version: "26.4",    paper_version: "26.4",    java_version: "25" }
 
     name: Test (${{ matrix.server_type }} ${{ matrix.target.mc_version }} / Java ${{ matrix.target.java_version }})
 
     steps:
+      - name: Checkout repository
+        if: matrix.server_type == 'spigot'
+        uses: actions/checkout@v7
+
       - name: Set up Java ${{ matrix.target.java_version }}
         uses: actions/setup-java@v6
         with:
@@ -76,19 +80,25 @@ jobs:
         uses: actions/cache@v4
         with:
           path: server/server.jar
-          key: mc-server-${{ matrix.server_type }}-${{ matrix.target.mc_version }}-v1
+          key: mc-server-${{ matrix.server_type }}-${{ matrix.target.mc_version }}-v2
 
       - name: Fetch Paper server JAR
         if: matrix.server_type == 'paper' && steps.server-cache.outputs.cache-hit != 'true'
         env:
-          MC_VERSION: ${{ matrix.target.mc_version }}
+          PAPER_VERSION: ${{ matrix.target.paper_version }}
         run: |
           mkdir -p server
           PROTO="https"
           HOST="fill.papermc.io"
-          API_URL="${PROTO}://${HOST}/v3/projects/paper/versions/${MC_VERSION}/builds"
+          BASE_URL="${PROTO}://${HOST}/v3/projects/paper"
           USER_AGENT="Nexo-CI/1.0 (https://github.com{{ github.repository }})"
 
+          # Resolve exact version or latest patch matching PAPER_VERSION prefix
+          RESOLVED_VER=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$BASE_URL" \
+
+            | jq -r --arg v "$PAPER_VERSION" '[.versions | to_entries[].value[] | select(. == $v or startswith($v + "."))] | last // $v')
+
+          API_URL="${BASE_URL}/versions/${RESOLVED_VER}/builds"
           echo "Querying $API_URL"
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
           DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url)')
@@ -96,7 +106,6 @@ jobs:
             DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r '.[0].downloads."server:default".url')
           fi
 
-          echo "Downloading Paper from $DOWNLOAD_URL"
           curl -fsSL -H "User-Agent: $USER_AGENT" "$DOWNLOAD_URL" -o server/server.jar
           unzip -tq server/server.jar
 
@@ -106,14 +115,7 @@ jobs:
           MC_VERSION: ${{ matrix.target.mc_version }}
         run: |
           mkdir -p buildtools server
-          PROTO="https"
-          HOST="hub.spigotmc.org"
-          BT_URL="${PROTO}://${HOST}/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar"
-
-          echo "Downloading BuildTools from $BT_URL"
-          curl -fsSL -A "Mozilla/5.0" "$BT_URL" -o buildtools/BuildTools.jar
-          unzip -tq buildtools/BuildTools.jar
-
+          cp .github/tools/BuildTools.jar buildtools/BuildTools.jar
           (cd buildtools && java -jar BuildTools.jar --rev "${MC_VERSION}")
           cp buildtools/spigot-*.jar server/server.jar
 
