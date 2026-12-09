@@ -3,10 +3,23 @@ name: Nexo
 version: '${version}'
 main: me.dreamfallen.nexo.NexoPlugin
 api-version: '1.20'
+folia-supported: true
 authors: [ Dream-fallen ]
+website: https://github.com
 description: Modern Python & JavaScript scripting engine for Spigot & Paper servers.
+
+softdepend:
+  - Vault
+  - PlaceholderAPI
+
 commands:
   nexo:
     description: Main command for Nexo scripting engine
+    aliases: [ nx ]
     usage: /<command> <reload|list|info>
     permission: nexo.admin
+
+permissions:
+  nexo.admin:
+    description: Grants access to all Nexo administrative commands
+    default: op
