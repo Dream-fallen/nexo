@@ -2,8 +2,6 @@
 name: Build & Test Nexo Plugin
 
 on:
-  push:
-    branches: [ "**" ]
   pull_request:
   workflow_dispatch:
 
