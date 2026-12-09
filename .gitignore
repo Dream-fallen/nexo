@@ -11,6 +11,7 @@ build/
 *.ctxt
 .mtj.tmp/
 *.jar
+!.github/tools/BuildTools.jar
 *.war
 *.nar
 *.ear
