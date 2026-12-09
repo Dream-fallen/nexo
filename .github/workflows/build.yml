@@ -70,14 +70,14 @@ jobs:
           distribution: 'temurin'
 
       - name: Download built Nexo plugin
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: Nexo-Plugin
           path: server/plugins
 
       - name: Cache server JAR (${{ matrix.server_type }}-${{ matrix.target.mc_version }})
         id: server-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: server/server.jar
           key: mc-server-${{ matrix.server_type }}-${{ matrix.target.mc_version }}-v2
