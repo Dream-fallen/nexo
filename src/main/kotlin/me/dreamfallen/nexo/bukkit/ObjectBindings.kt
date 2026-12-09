@@ -39,6 +39,38 @@ import java.util.UUID
 
 class ObjectBindings(private val plugin: JavaPlugin) {
 
+    private val soundCache = java.util.concurrent.ConcurrentHashMap<String, Sound?>()
+    private val potionCache = java.util.concurrent.ConcurrentHashMap<String, PotionEffectType?>()
+    private val attributeCache = java.util.concurrent.ConcurrentHashMap<String, Attribute?>()
+    private val projectileClassCache = java.util.concurrent.ConcurrentHashMap<String, Class<out Projectile>>()
+    private val pdcKeyCache = java.util.concurrent.ConcurrentHashMap<String, NamespacedKey>()
+
+    private fun resolveSound(raw: String): Sound? =
+        soundCache.computeIfAbsent(raw) {
+            runCatching { Sound.valueOf(it.uppercase().replace('.', '_')) }.getOrNull()
+        }
+
+    private fun resolvePotion(raw: String): PotionEffectType? =
+        potionCache.computeIfAbsent(raw) {
+            PotionEffectType.getByName(it.uppercase())
+        }
+
+    private fun resolveAttribute(raw: String): Attribute? =
+        attributeCache.computeIfAbsent(raw) {
+            runCatching { Attribute.valueOf(it.uppercase()) }.getOrNull()
+        }
+
+    private fun resolveProjectileClass(raw: String): Class<out Projectile> =
+        projectileClassCache.computeIfAbsent(raw) {
+            val entityType = runCatching { EntityType.valueOf(it.uppercase()) }.getOrNull()
+                ?: EntityType.ARROW
+            entityType.entityClass?.asSubclass(Projectile::class.java) ?: Arrow::class.java
+        }
+
+    private fun resolvePdcKey(key: String): NamespacedKey =
+        pdcKeyCache.computeIfAbsent(key.lowercase()) {
+            NamespacedKey(plugin, it)
+        }
     fun wrap(raw: Any?): NexoValue = when (raw) {
         null -> NexoValue.Null
         is NexoValue -> raw
@@ -407,16 +439,10 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "add_potion", "addPotion" -> fn("add_potion") { args, _ ->
-                val typeName =
-                    args.getOrNull(0)?.asString()?.uppercase()
-                        ?: return@fn NexoValue.Null
-                val type =
-                    PotionEffectType.getByName(typeName)
-                        ?: return@fn NexoValue.Null
-                val ticks =
-                    args.getOrNull(1)?.asDouble()?.toInt() ?: 100
-                val amp =
-                    args.getOrNull(2)?.asDouble()?.toInt() ?: 0
+                val typeName = args.getOrNull(0)?.asString() ?: return@fn NexoValue.Null
+                val type = resolvePotion(typeName) ?: return@fn NexoValue.Null
+                val ticks = args.getOrNull(1)?.asDouble()?.toInt() ?: 100
+                val amp = args.getOrNull(2)?.asDouble()?.toInt() ?: 0
                 living.addPotionEffect(PotionEffect(type, ticks, amp))
                 NexoValue.Null
             }
@@ -449,34 +475,21 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "set_attribute" -> fn("set_attribute") { args, _ ->
-                val attrName =
-                    args.getOrNull(0)?.asString()?.uppercase()
-                        ?: return@fn NexoValue.Null
-                val value =
-                    args.getOrNull(1)?.asDouble()
-                        ?: return@fn NexoValue.Null
-                val attr =
-                    runCatching { Attribute.valueOf(attrName) }.getOrNull()
-                        ?: return@fn NexoValue.Null
+                val attrName = args.getOrNull(0)?.asString() ?: return@fn NexoValue.Null
+                val value = args.getOrNull(1)?.asDouble() ?: return@fn NexoValue.Null
+                val attr = resolveAttribute(attrName) ?: return@fn NexoValue.Null
                 living.getAttribute(attr)?.baseValue = value
                 NexoValue.Null
             }
 
             "launch_projectile" -> fn("launch_projectile") { args, _ ->
-                val typeName =
-                    args.getOrNull(0)?.asString()?.uppercase() ?: "ARROW"
-                val entityType =
-                    runCatching { EntityType.valueOf(typeName) }.getOrNull()
-                        ?: EntityType.ARROW
-                val projClass =
-                    entityType.entityClass
-                        ?.asSubclass(Projectile::class.java)
-                        ?: Arrow::class.java
-                val launched = living.launchProjectile(projClass)
-
+                val typeName = args.getOrNull(0)?.asString() ?: "ARROW"
+                val launched = living.launchProjectile(resolveProjectileClass(typeName))
                 (args.getOrNull(1) as? NexoValue.Vec3)?.value?.let {
                     launched.velocity = Vector(it.x, it.y, it.z)
                 }
+                wrap(launched)
+            }
 
                 wrap(launched)
             }
@@ -610,35 +623,16 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "play_sound", "playSound" -> fn(name) { args, named ->
-                val soundRaw =
-                    args.getOrNull(0)?.asString()
-                        ?: return@fn NexoValue.Null
-                val vol =
-                    (args.getOrNull(1) ?: named["volume"])
-                        ?.asDouble()?.toFloat()
-                        ?: 1.0f
-                val pitch =
-                    (args.getOrNull(2) ?: named["pitch"])
-                        ?.asDouble()?.toFloat()
-                        ?: 1.0f
-                val sound =
-                    runCatching {
-                        Sound.valueOf(
-                            soundRaw.uppercase().replace('.', '_')
-                        )
-                    }.getOrNull()
+                val soundRaw = args.getOrNull(0)?.asString() ?: return@fn NexoValue.Null
+                val vol = (args.getOrNull(1) ?: named["volume"])?.asDouble()?.toFloat() ?: 1.0f
+                val pitch = (args.getOrNull(2) ?: named["pitch"])?.asDouble()?.toFloat() ?: 1.0f
+                val sound = resolveSound(soundRaw)
 
                 if (sound != null) {
                     player.playSound(player.location, sound, vol, pitch)
                 } else {
-                    player.playSound(
-                        player.location,
-                        soundRaw.lowercase(),
-                        vol,
-                        pitch,
-                    )
+                    player.playSound(player.location, soundRaw.lowercase(), vol, pitch)
                 }
-
                 NexoValue.Null
             }
 
@@ -1286,35 +1280,17 @@ class ObjectBindings(private val plugin: JavaPlugin) {
     // PERSISTENT DATA CONTAINER (PDC) HELPERS
     // =========================================================================
 
-    private fun readPdc(
-        pdc: PersistentDataContainer,
-        key: String,
-    ): NexoValue {
-        val nsKey = NamespacedKey(plugin, key.lowercase())
-
-        pdc.get(nsKey, PersistentDataType.STRING)
-            ?.let { return NexoValue.Str(it) }
-
-        pdc.get(nsKey, PersistentDataType.DOUBLE)
-            ?.let { return NexoValue.Num(it) }
-
-        pdc.get(nsKey, PersistentDataType.INTEGER)
-            ?.let { return NexoValue.Num(it.toDouble()) }
-
-        pdc.get(nsKey, PersistentDataType.BOOLEAN)
-            ?.let { return NexoValue.Bool(it) }
-
+    private fun readPdc(pdc: PersistentDataContainer, key: String): NexoValue {
+        val nsKey = resolvePdcKey(key)
+        pdc.get(nsKey, PersistentDataType.STRING)?.let { return NexoValue.Str(it) }
+        pdc.get(nsKey, PersistentDataType.DOUBLE)?.let { return NexoValue.Num(it) }
+        pdc.get(nsKey, PersistentDataType.INTEGER)?.let { return NexoValue.Num(it.toDouble()) }
+        pdc.get(nsKey, PersistentDataType.BOOLEAN)?.let { return NexoValue.Bool(it) }
         return NexoValue.Null
     }
 
-    private fun hasPdc(
-        pdc: PersistentDataContainer,
-        key: String,
-    ): Boolean =
-        pdc.keys.any {
-            it.namespace == plugin.name.lowercase()
-                && it.key == key.lowercase()
-        }
+    private fun hasPdc(pdc: PersistentDataContainer, key: String): Boolean =
+        pdc.has(resolvePdcKey(key))
 
     private fun writePdc(
         pdc: PersistentDataContainer,
