@@ -14,6 +14,7 @@ repositories {
 
 dependencies {
     compileOnly("org.spigotmc:spigot-api:1.20.6-R0.1-SNAPSHOT")
+    implementation("org.joml:joml:1.10.5")
 }
 
 kotlin {
@@ -36,6 +37,7 @@ tasks.jar {
 tasks.shadowJar {
     archiveClassifier.set("")
     relocate("kotlin", "me.dreamfallen.nexo.libs.kotlin")
+    relocate("org.joml", "me.dreamfallen.nexo.libs.joml")
 }
 
 tasks.build {
