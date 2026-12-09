@@ -7,6 +7,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -27,13 +31,17 @@ jobs:
           gradle-version: '9.9.3'
 
       - name: Build Shaded Plugin JAR
-        run: gradle build
+        run: gradle build -x test
 
       - name: Upload Plugin Artifact
         uses: actions/upload-artifact@v7
         with:
           name: Nexo-Plugin
-          path: build/libs/*.jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-plain.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-javadoc.jar
 
   test-servers:
     needs: build
@@ -59,10 +67,6 @@ jobs:
     name: Test (${{ matrix.server_type }} ${{ matrix.target.mc_version }} / Java ${{ matrix.target.java_version }})
 
     steps:
-      - name: Checkout repository
-        if: matrix.server_type == 'spigot'
-        uses: actions/checkout@v7
-
       - name: Set up Java ${{ matrix.target.java_version }}
         uses: actions/setup-java@v6
         with:
@@ -81,19 +85,16 @@ jobs:
         with:
           path: server/server.jar
           key: mc-server-${{ matrix.server_type }}-${{ matrix.target.mc_version }}-v2
-          
+
       - name: Fetch Paper server JAR
         if: matrix.server_type == 'paper' && steps.server-cache.outputs.cache-hit != 'true'
         env:
           PAPER_VERSION: ${{ matrix.target.paper_version }}
         run: |
           mkdir -p server
-          PROTO="https"
-          HOST="fill.papermc.io"
-          BASE_URL="${PROTO}://${HOST}/v3/projects/paper"
+          BASE_URL="https://papermc.io"
           USER_AGENT="Nexo-CI/1.0 (https://github.com{{ github.repository }})"
 
-          # Resolve exact version or latest patch matching PAPER_VERSION prefix
           RESOLVED_VER=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$BASE_URL" | jq -r --arg v "$PAPER_VERSION" '[.versions | to_entries[].value[] | select(. == $v or startswith($v + "."))] | last // $v')
 
           API_URL="${BASE_URL}/versions/${RESOLVED_VER}/builds"
@@ -107,6 +108,27 @@ jobs:
           curl -fsSL -H "User-Agent: $USER_AGENT" "$DOWNLOAD_URL" -o server/server.jar
           unzip -tq server/server.jar
 
+      - name: Checkout repository (Spigot BuildTools only)
+        if: matrix.server_type == 'spigot' && steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/tools/BuildTools.jar
+
+      - name: Cache BuildTools & Maven dependencies
+        if: matrix.server_type == 'spigot' && steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            buildtools/BuildData
+            buildtools/Bukkit
+            buildtools/CraftBukkit
+            buildtools/Spigot
+            buildtools/work
+          key: buildtools-${{ runner.os }}-${{ matrix.target.mc_version }}
+          restore-keys: |
+            buildtools-${{ runner.os }}-
 
       - name: Build Spigot server JAR via BuildTools
         if: matrix.server_type == 'spigot' && steps.server-cache.outputs.cache-hit != 'true'
@@ -115,7 +137,7 @@ jobs:
         run: |
           mkdir -p buildtools server
           cp .github/tools/BuildTools.jar buildtools/BuildTools.jar
-          (cd buildtools && java -jar BuildTools.jar --rev "${MC_VERSION}")
+          (cd buildtools && java -jar BuildTools.jar --rev "${MC_VERSION}" --compile spigot)
           cp buildtools/spigot-*.jar server/server.jar
 
       - name: Run headless server & verify Nexo loads
@@ -130,14 +152,34 @@ jobs:
           simulation-distance=2
           enable-status=false
           sync-chunk-writes=false
+          level-type=minecraft\:flat
+          generate-structures=false
+          allow-nether=false
+          spawn-npcs=false
+          spawn-animals=false
+          spawn-monsters=false
           EOF
 
-          set -o pipefail
-          (
-            sleep 35
-            echo "nexo info"
-            echo "stop"
-          ) | timeout 180s java -Xms1G -Xmx2G -jar server.jar --nogui | tee server.log
+          touch server.log
+          mkfifo console_in
+          exec 3<>console_in
+
+          timeout 180s java -XX:+UseG1GC -Xms1G -Xmx2G -jar server.jar --nogui < console_in > server.log 2>&1 &
+          SERVER_PID=$!
+
+          # Wait until server finishes booting or dies early
+          while kill -0 $SERVER_PID 2>/dev/null; do
+            if grep -q "Done (" server.log; then
+              echo "nexo info" >&3
+              sleep 1
+              echo "stop" >&3
+              break
+            fi
+            sleep 0.5
+          done
+
+          wait $SERVER_PID || true
+          cat server.log
 
           grep -q "Nexo v.* enabled!" server.log
           ! grep -E "Error occurred while enabling Nexo|Could not load 'plugins/" server.log
