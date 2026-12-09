@@ -169,9 +169,13 @@ class CoreModule(private val bindings: ObjectBindings) : BaseNexoModule("core") 
                             (a.firstOrNull() as? ObjectBindings.PlayerWrapper)?.player?.let { bar.removePlayer(it) }
                             NexoValue.Null
                         }
-                        "remove_all" -> NexoValue.Func("remove_all") { _, _, _ -> bar.removeAll(); NexoValue.Null }
+                        "remove_all" -> NexoValue.Func("remove_all") { _, _, _ ->
+                            bar.removeAll()
+                            NexoValue.Null
+                        }
                         else -> null
                     }
+
                     override fun setProperty(name: String, value: NexoValue) {
                         when (name) {
                             "title" -> bar.setTitle(bindings.colorize(value.asString()))
@@ -186,7 +190,7 @@ class CoreModule(private val bindings: ObjectBindings) : BaseNexoModule("core") 
                 val rowsOrType = args.getOrNull(0)
                 val title = bindings.colorize((args.getOrNull(1) ?: named["title"])?.asString() ?: "")
                 val inv = if (rowsOrType is NexoValue.Num) {
-                    val slots = (rowsOrType.asInt().coerceIn(1, 6)) * 9
+                    val slots = rowsOrType.asInt().coerceIn(1, 6) * 9
                     Bukkit.createInventory(null, slots, title)
                 } else {
                     val typeName = rowsOrType?.asString()?.uppercase() ?: "CHEST"
@@ -198,85 +202,103 @@ class CoreModule(private val bindings: ObjectBindings) : BaseNexoModule("core") 
 
             // =================================================================
             // MESSAGING, COMMANDS & SERVER UTILITIES
-// =================================================================
-fn("send") { _, args, _ ->
-val target = args.getOrNull(0)
-val msg = bindings.colorize(args.getOrNull(1)?.asString() ?: "")
-when (target) {
-is ObjectBindings.PlayerWrapper -> target.player.sendMessage(msg)
-is ObjectBindings.SenderWrapper -> target.sender.sendMessage(msg)
-is ObjectBindings.WorldWrapper -> target.world.players.forEach { it.sendMessage(msg) }
-is NexoValue.ListVal -> target.elements.forEach { elem ->
-(elem as? ObjectBindings.PlayerWrapper)?.player?.sendMessage(msg)
-}
-}
-NexoValue.Null
-}
-fn("broadcast") { _, args, named ->
-val msg = bindings.colorize(args.getOrNull(0)?.asString() ?: "")
-val perm = (args.getOrNull(1) ?: named["permission"])?.asString()
-if (perm != null) Bukkit.broadcast(msg, perm) else Bukkit.broadcastMessage(msg)
-NexoValue.Null
-}
-fn("execute") { _, args, named ->
-val cmd = args.getOrNull(0)?.asString()?.removePrefix("/")
-?: throw NexoRuntimeException("execute() requires a command string.")
-val senderArg = args.getOrNull(1) ?: named["sender"]
-val sender = when (senderArg) {
-is ObjectBindings.PlayerWrapper -> senderArg.player
-is ObjectBindings.SenderWrapper -> senderArg.sender
-else -> Bukkit.getConsoleSender()
-}
-NexoValue.Bool(Bukkit.dispatchCommand(sender, cmd))
-}
-fn("log", "print") { _, args, named ->
-val msg = args.joinToString(" ") { it.asString() }
-val level = named["level"]?.asString()?.uppercase() ?: "INFO"
-when (level) {
-"WARN", "WARNING" -> context.plugin.logger.warning("[${context.scriptName}] $msg")
-"ERROR", "SEVERE" -> context.plugin.logger.severe("[${context.scriptName}] $msg")
-else -> context.plugin.logger.info("[${context.scriptName}] $msg")
-}
-NexoValue.Null
-}
-// =================================================================
-// CONDITIONS & PYTHON/JS BUILT-IN HELPERS
-// =================================================================
-fn("plugin_exists", "pluginExists") { _, args, _ ->
-val name = args.firstOrNull()?.asString() ?: return@fn NexoValue.Bool(false)
-NexoValue.Bool(Bukkit.getPluginManager().isPluginEnabled(name))
-}
-fn("is_paper", "isPaper") { _, _, _ ->
-NexoValue.Bool(isPaperRuntime)
-}
-fn("chance") { _, args, _ ->
-val raw = args.firstOrNull()?.asDouble("chance") ?: 0.0
-val prob = if (raw > 1.0) raw / 100.0 else raw
-NexoValue.Bool(ThreadLocalRandom.current().nextDouble() < prob)
-}
-fn("range") { _, args, _ ->
-val start: Int
-val end: Int
-val step: Int
-when (args.size) {
-1 -> { start = 0; end = args[0].asDouble().toInt(); step = 1 }
-2 -> { start = args[0].asDouble().toInt(); end = args[1].asDouble().toInt(); step = 1 }
-3 -> {
-start = args[0].asDouble().toInt()
-end = args[1].asDouble().toInt()
-step = args[2].asDouble().toInt()
-}
-else -> throw NexoRuntimeException("range() expects 1 to 3 arguments.")
-}
-if (step == 0) throw NexoRuntimeException("range() step cannot be zero.")
-val result = mutableListOf()
-var i = start
-while ((step > 0 && i < end) || (step < 0 && i > end)) {
-result.add(NexoValue.Num(i.toDouble()))
-i += step
-}
-NexoValue.ListVal(result)
-}
-}
-}
+            // =================================================================
+
+            fn("send") { _, args, _ ->
+                val target = args.getOrNull(0)
+                val msg = bindings.colorize(args.getOrNull(1)?.asString() ?: "")
+                when (target) {
+                    is ObjectBindings.PlayerWrapper -> target.player.sendMessage(msg)
+                    is ObjectBindings.SenderWrapper -> target.sender.sendMessage(msg)
+                    is ObjectBindings.WorldWrapper -> target.world.players.forEach { it.sendMessage(msg) }
+                    is NexoValue.ListVal -> target.elements.forEach { elem ->
+                        (elem as? ObjectBindings.PlayerWrapper)?.player?.sendMessage(msg)
+                    }
+                }
+                NexoValue.Null
+            }
+
+            fn("broadcast") { _, args, named ->
+                val msg = bindings.colorize(args.getOrNull(0)?.asString() ?: "")
+                val perm = (args.getOrNull(1) ?: named["permission"])?.asString()
+                if (perm != null) Bukkit.broadcast(msg, perm) else Bukkit.broadcastMessage(msg)
+                NexoValue.Null
+            }
+
+            fn("execute") { _, args, named ->
+                val cmd = args.getOrNull(0)?.asString()?.removePrefix("/")
+                    ?: throw NexoRuntimeException("execute() requires a command string.")
+                val senderArg = args.getOrNull(1) ?: named["sender"]
+                val sender = when (senderArg) {
+                    is ObjectBindings.PlayerWrapper -> senderArg.player
+                    is ObjectBindings.SenderWrapper -> senderArg.sender
+                    else -> Bukkit.getConsoleSender()
+                }
+                NexoValue.Bool(Bukkit.dispatchCommand(sender, cmd))
+            }
+
+            fn("log", "print") { _, args, named ->
+                val msg = args.joinToString(" ") { it.asString() }
+                val level = named["level"]?.asString()?.uppercase() ?: "INFO"
+                when (level) {
+                    "WARN", "WARNING" -> context.plugin.logger.warning("[${context.scriptName}] $msg")
+                    "ERROR", "SEVERE" -> context.plugin.logger.severe("[${context.scriptName}] $msg")
+                    else -> context.plugin.logger.info("[${context.scriptName}] $msg")
+                }
+                NexoValue.Null
+            }
+
+            // =================================================================
+            // CONDITIONS & PYTHON/JS BUILT-IN HELPERS
+            // =================================================================
+
+            fn("plugin_exists", "pluginExists") { _, args, _ ->
+                val name = args.firstOrNull()?.asString() ?: return@fn NexoValue.Bool(false)
+                NexoValue.Bool(Bukkit.getPluginManager().isPluginEnabled(name))
+            }
+
+            fn("is_paper", "isPaper") { _, _, _ ->
+                NexoValue.Bool(isPaperRuntime)
+            }
+
+            fn("chance") { _, args, _ ->
+                val raw = args.firstOrNull()?.asDouble("chance") ?: 0.0
+                val prob = if (raw > 1.0) raw / 100.0 else raw
+                NexoValue.Bool(ThreadLocalRandom.current().nextDouble() < prob)
+            }
+
+            fn("range") { _, args, _ ->
+                val start: Int
+                val end: Int
+                val step: Int
+                when (args.size) {
+                    1 -> {
+                        start = 0
+                        end = args[0].asDouble().toInt()
+                        step = 1
+                    }
+                    2 -> {
+                        start = args[0].asDouble().toInt()
+                        end = args[1].asDouble().toInt()
+                        step = 1
+                    }
+                    3 -> {
+                        start = args[0].asDouble().toInt()
+                        end = args[1].asDouble().toInt()
+                        step = args[2].asDouble().toInt()
+                    }
+                    else -> throw NexoRuntimeException("range() expects 1 to 3 arguments.")
+                }
+                if (step == 0) throw NexoRuntimeException("range() step cannot be zero.")
+
+                val result = mutableListOf<NexoValue>()
+                var i = start
+                while ((step > 0 && i < end) || (step < 0 && i > end)) {
+                    result.add(NexoValue.Num(i.toDouble()))
+                    i += step
+                }
+                NexoValue.ListVal(result)
+            }
+        }
+    }
 }
