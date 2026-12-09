@@ -1,6 +1,13 @@
 // Main JavaPlugin entry point and /nexo command
 package me.dreamfallen.nexo
 
+import me.dreamfallen.nexo.bukkit.EventBridge
+import me.dreamfallen.nexo.bukkit.ObjectBindings
+import me.dreamfallen.nexo.modules.CoreModule
+import me.dreamfallen.nexo.modules.ModuleRegistry
+import me.dreamfallen.nexo.runtime.Environment
+import me.dreamfallen.nexo.runtime.NexoValue
+import me.dreamfallen.nexo.runtime.ScriptManager
 import org.bukkit.ChatColor
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
@@ -12,6 +19,18 @@ class NexoPlugin : JavaPlugin() {
     lateinit var scriptsFolder: File
         private set
 
+    lateinit var objectBindings: ObjectBindings
+        private set
+
+    lateinit var eventBridge: EventBridge
+        private set
+
+    lateinit var moduleRegistry: ModuleRegistry
+        private set
+
+    lateinit var scriptManager: ScriptManager
+        private set
+
     override fun onEnable() {
         scriptsFolder = File(dataFolder, "scripts")
         if (!scriptsFolder.exists()) {
@@ -19,14 +38,51 @@ class NexoPlugin : JavaPlugin() {
             createExampleScript()
         }
 
+        objectBindings = ObjectBindings(this)
+        eventBridge = EventBridge(this, objectBindings)
+        moduleRegistry = ModuleRegistry()
+
+        val coreModule = CoreModule(objectBindings)
+        moduleRegistry.register(coreModule)
+
+        scriptManager = ScriptManager(this, scriptsFolder) { context ->
+            // Wire Bukkit bridges and module loader into each script's lifecycle context
+            context.objectWrapper = { raw -> objectBindings.wrap(raw) }
+            context.eventBinder = { decl, interp, env -> eventBridge.bind(decl, interp, env) }
+            context.moduleLoader = { reqStmt, env -> moduleRegistry.installInto(reqStmt, context, env) }
+            context.onCleanup { moduleRegistry.clearContext(context) }
+
+            // Create script root environment backed by session & persistent stores
+            val rootEnv = Environment(
+                parent = null,
+                sessionStore = context.sessionStore,
+                persistentStore = context.persistentStore
+            )
+
+            // Pre-populate CoreModule functions into every script's global scope
+            val coreExports = LinkedHashMap<String, NexoValue>()
+            coreModule.populate(context, coreExports)
+            for ((name, value) in coreExports) {
+                rootEnv.define(name, value)
+            }
+
+            rootEnv
+        }
+
+        val loadedCount = scriptManager.loadAll()
+
         // Exact log pattern checked by CI workflow
-        logger.info("Nexo v${description.version} enabled! Scripts folder: ${scriptsFolder.path}")
+        logger.info("Nexo v${description.version} enabled! Loaded $loadedCount script(s) from ${scriptsFolder.path}")
     }
 
     override fun onDisable() {
+        if (::scriptManager.isInitialized) {
+            scriptManager.unloadAll()
+        }
         logger.info("Nexo disabled.")
     }
 
+    @Suppress("DEPRECATION")
     override fun onCommand(
         sender: CommandSender,
         command: Command,
@@ -37,21 +93,27 @@ class NexoPlugin : JavaPlugin() {
 
         when (args.firstOrNull()?.lowercase()) {
             "reload" -> {
-                val scripts = getActiveScripts()
-                sender.sendMessage("${ChatColor.GREEN}[Nexo] Reloaded ${scripts.size} active .nx script(s).")
+                val start = System.currentTimeMillis()
+                val count = scriptManager.loadAll()
+                val elapsed = System.currentTimeMillis() - start
+                sender.sendMessage("${ChatColor.GREEN}[Nexo] Reloaded $count active script(s) in ${elapsed}ms.")
             }
             "list" -> {
-                val scripts = getActiveScripts()
-                if (scripts.isEmpty()) {
-                    sender.sendMessage("${ChatColor.YELLOW}[Nexo] No active .nx scripts found in ${scriptsFolder.path}.")
+                val loaded = scriptManager.getLoadedScripts()
+                if (loaded.isEmpty()) {
+                    sender.sendMessage("${ChatColor.YELLOW}[Nexo] No active .nx scripts loaded.")
                 } else {
-                    val names = scripts.joinToString(", ") { it.relativeTo(scriptsFolder).path }
-                    sender.sendMessage("${ChatColor.AQUA}[Nexo] Active scripts (${scripts.size}): ${ChatColor.WHITE}$names")
+                    val summary = loaded.joinToString(", ") { "${it.name} (${it.mode.name.lowercase()})" }
+                    sender.sendMessage("${ChatColor.AQUA}[Nexo] Loaded scripts (${loaded.size}): ${ChatColor.WHITE}$summary")
                 }
             }
             "info" -> {
-                val count = getActiveScripts().size
-                sender.sendMessage("${ChatColor.AQUA}[Nexo] v${description.version} ${ChatColor.GRAY}| ${ChatColor.WHITE}$count script(s) loaded")
+                val loadedCount = scriptManager.getLoadedScripts().size
+                sender.sendMessage(
+                    "${ChatColor.AQUA}[Nexo] v${description.version} ${ChatColor.GRAY}| " +
+                        "${ChatColor.WHITE}$loadedCount active script(s) ${ChatColor.GRAY}| " +
+                        "${ChatColor.WHITE}${scriptsFolder.path}"
+                )
             }
             else -> return false
         }
@@ -73,13 +135,6 @@ class NexoPlugin : JavaPlugin() {
         return emptyList()
     }
 
-    private fun getActiveScripts(): List<File> {
-        if (!scriptsFolder.exists()) return emptyList()
-        return scriptsFolder.walkTopDown()
-            .filter { it.isFile && it.extension.equals("nx", ignoreCase = true) && !it.name.startsWith("-") }
-            .toList()
-    }
-
     private fun createExampleScript() {
         val example = File(scriptsFolder, "-example.nx")
         if (!example.exists()) {
@@ -87,7 +142,7 @@ class NexoPlugin : JavaPlugin() {
                 """
                 using js
 
-                event("player_join", (e) => {
+                on("player_join", (e) => {
                     const player = e.player;
                     player.sendMessage(`&aWelcome to the server, ${'$'}{player.name}!`);
                 });
