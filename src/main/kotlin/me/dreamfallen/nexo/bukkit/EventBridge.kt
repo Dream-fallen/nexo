@@ -29,138 +29,152 @@ class EventBridge(
 ) {
     private val cooldowns = ConcurrentHashMap<String, Long>()
 
-fun bind(decl: Stmt.EventDecl, interpreter: Interpreter, parentEnv: Environment): Listener {
-    val eventClasses = resolveEventClasses(decl.eventName, decl.line)
-    val priority = parsePriority(decl.options["priority"], interpreter, parentEnv)
-    val ignoreCancelled = decl.options["ignore_cancelled"]?.let {
-        interpreter.evaluate(it, parentEnv).isTruthy()
-    } ?: false
+    private data class CompiledFilters(
+        val chanceProb: Double?,
+        val allowedWorlds: Set<String>?,
+        val cooldownMs: Long?,
+        val expectedBlock: String?,
+        val expectedItem: String?,
+        val expectedAction: String?,
+        val expectedEntityType: String?,
+        val expectedCause: String?
+    )
 
-    val listener = object : Listener {}
-
-    val executor = EventExecutor { _, event ->
-        if (eventClasses.none { it.isInstance(event) }) return@EventExecutor
-        if (!passesFilters(decl, event, interpreter, parentEnv)) return@EventExecutor
-
-        val eventEnv = Environment(parentEnv)
-        val paramName = decl.paramName?.lexeme ?: "event"
-        eventEnv.define(paramName, bindings.wrap(event))
-
-        try {
-            interpreter.executeBlock(decl.body, eventEnv)
-        } catch (ex: Exception) {
-            plugin.logger.warning("[Nexo] Error handling event '${decl.eventName}': ${ex.message}")
+    private fun compileFilters(
+        decl: Stmt.EventDecl,
+        interpreter: Interpreter,
+        env: Environment
+    ): CompiledFilters {
+        val opts = decl.options
+        val chanceProb = opts["chance"]?.let {
+            val raw = interpreter.evaluate(it, env).asDouble("chance")
+            if (raw > 1.0) raw / 100.0 else raw
         }
-    }
+        val allowedWorlds = opts["worlds"]?.let {
+            when (val v = interpreter.evaluate(it, env)) {
+                is NexoValue.Str -> setOf(v.value.lowercase())
+                is NexoValue.ListVal -> v.elements.map { e -> e.asString().lowercase() }.toSet()
+                else -> emptySet()
+            }
+        }
+        val cooldownMs = opts["cooldown"]?.let {
+            interpreter.parseTicks(interpreter.evaluate(it, env), decl.line) * 50L
+        }
 
-    for (clazz in eventClasses) {
-        Bukkit.getPluginManager().registerEvent(
-            clazz,
-            listener,
-            priority,
-            executor,
-            plugin,
-            ignoreCancelled
+        return CompiledFilters(
+            chanceProb = chanceProb,
+            allowedWorlds = allowedWorlds,
+            cooldownMs = cooldownMs,
+            expectedBlock = opts["block"]?.let { interpreter.evaluate(it, env).asString().uppercase() },
+            expectedItem = opts["item"]?.let { interpreter.evaluate(it, env).asString().uppercase() },
+            expectedAction = opts["action"]?.let { interpreter.evaluate(it, env).asString().uppercase() },
+            expectedEntityType = opts["entity_type"]?.let { interpreter.evaluate(it, env).asString().uppercase() },
+            expectedCause = opts["cause"]?.let { interpreter.evaluate(it, env).asString().uppercase() }
         )
     }
-    return listener
-}
 
-private fun passesFilters(
-    decl: Stmt.EventDecl,
-    event: Event,
-    interpreter: Interpreter,
-    env: Environment
-): Boolean {
-    val opts = decl.options
-    if (opts.isEmpty()) return true
+    fun bind(decl: Stmt.EventDecl, interpreter: Interpreter, parentEnv: Environment): Listener {
+        val eventClasses = resolveEventClasses(decl.eventName, decl.line)
+        val priority = parsePriority(decl.options["priority"], interpreter, parentEnv)
+        val ignoreCancelled = decl.options["ignore_cancelled"]?.let {
+            interpreter.evaluate(it, parentEnv).isTruthy()
+        } ?: false
 
-    // Probabilistic chance filter
-    opts["chance"]?.let { chanceExpr ->
-        val raw = interpreter.evaluate(chanceExpr, env).asDouble("chance")
-        val prob = if (raw > 1.0) raw / 100.0 else raw
-        if (ThreadLocalRandom.current().nextDouble() >= prob) return false
-    }
+        // Pre-compile all filters once at bind time
+        val filters = compileFilters(decl, interpreter, parentEnv)
+        val paramName = decl.paramName?.lexeme ?: "event"
+        val listener = object : Listener {}
 
-    // World filter (string or list of world names)
-    opts["worlds"]?.let { worldsExpr ->
-        val worldName = extractWorldName(event) ?: return false
-        val allowed = interpreter.evaluate(worldsExpr, env)
-        val matches = when (allowed) {
-            is NexoValue.Str ->
-                allowed.value.equals(worldName, ignoreCase = true)
+        val executor = EventExecutor { _, event ->
+            if (!passesCompiledFilters(decl, filters, event)) return@EventExecutor
 
-            is NexoValue.ListVal ->
-                allowed.elements.any {
-                    it.asString().equals(worldName, ignoreCase = true)
-                }
+            val eventEnv = Environment(parentEnv)
+            eventEnv.define(paramName, bindings.wrap(event))
 
-            else -> false
+            try {
+                interpreter.executeBlock(decl.body, eventEnv)
+            } catch (ex: Exception) {
+                plugin.logger.warning("[Nexo] Error handling event '${decl.eventName}': ${ex.message}")
+            }
         }
-        if (!matches) return false
-    }
 
-    // Per-player or global event cooldown
-    opts["cooldown"]?.let { cdExpr ->
-        val ticks = interpreter.parseTicks(interpreter.evaluate(cdExpr, env), decl.line)
-        val ms = ticks * 50L
-        val actorKey = extractActorId(event) ?: "global"
-        val bucketKey = "${decl.eventName}:${decl.line}:$actorKey"
-        val now = System.currentTimeMillis()
-        val expiresAt = cooldowns[bucketKey] ?: 0L
-        if (now < expiresAt) return false
-        cooldowns[bucketKey] = now + ms
-    }
-
-    // Domain-specific inline filters (block, item, action, entity_type, cause)
-    opts["block"]?.let { blockExpr ->
-        val expected = interpreter.evaluate(blockExpr, env).asString().uppercase()
-        val actual = when (event) {
-            is BlockEvent -> event.block.type.name
-            is PlayerInteractEvent -> event.clickedBlock?.type?.name
-            else -> null
+        for (clazz in eventClasses) {
+            Bukkit.getPluginManager().registerEvent(
+                clazz, listener, priority, executor, plugin, ignoreCancelled
+            )
         }
-        if (actual != expected) return false
+        return listener
     }
 
-    opts["item"]?.let { itemExpr ->
-        val expected = interpreter.evaluate(itemExpr, env).asString().uppercase()
-        val actual = when (event) {
-            is PlayerInteractEvent -> event.item?.type?.name
-            is PlayerItemConsumeEvent -> event.item.type.name
-            else -> null
+    private fun passesCompiledFilters(
+        decl: Stmt.EventDecl,
+        f: CompiledFilters,
+        event: Event
+    ): Boolean {
+        f.chanceProb?.let { prob ->
+            if (ThreadLocalRandom.current().nextDouble() >= prob) return false
         }
-        if (actual != expected) return false
-    }
 
-    opts["action"]?.let { actionExpr ->
-        val expected = interpreter.evaluate(actionExpr, env).asString().uppercase()
-        val actual = (event as? PlayerInteractEvent)?.action?.name
-        if (actual != expected) return false
-    }
-
-    opts["entity_type"]?.let { etExpr ->
-        val expected = interpreter.evaluate(etExpr, env).asString().uppercase()
-        val actual = when (event) {
-            is EntityEvent -> event.entityType.name
-            is PlayerInteractEntityEvent -> event.rightClicked.type.name
-            else -> null
+        f.allowedWorlds?.let { worlds ->
+            val worldName = extractWorldName(event)?.lowercase() ?: return false
+            if (worldName !in worlds) return false
         }
-        if (actual != expected) return false
-    }
 
-    opts["cause"]?.let { causeExpr ->
-        val expected = interpreter.evaluate(causeExpr, env).asString().uppercase()
-        val actual = when (event) {
-            is EntityDamageEvent -> event.cause.name
-            is PlayerTeleportEvent -> event.cause.name
-            else -> null
+        f.expectedAction?.let { expected ->
+            if ((event as? PlayerInteractEvent)?.action?.name != expected) return false
         }
-        if (actual != expected) return false
-    }
 
-    return true
-}
+        f.expectedBlock?.let { expected ->
+            val actual = when (event) {
+                is BlockEvent -> event.block.type.name
+                is PlayerInteractEvent -> event.clickedBlock?.type?.name
+                else -> null
+            }
+            if (actual != expected) return false
+        }
+
+        f.expectedItem?.let { expected ->
+            val actual = when (event) {
+                is PlayerInteractEvent -> event.item?.type?.name
+                is PlayerItemConsumeEvent -> event.item.type.name
+                else -> null
+            }
+            if (actual != expected) return false
+        }
+
+        f.expectedEntityType?.let { expected ->
+            val actual = when (event) {
+                is EntityEvent -> event.entityType.name
+                is PlayerInteractEntityEvent -> event.rightClicked.type.name
+                else -> null
+            }
+            if (actual != expected) return false
+        }
+
+        f.expectedCause?.let { expected ->
+            val actual = when (event) {
+                is EntityDamageEvent -> event.cause.name
+                is PlayerTeleportEvent -> event.cause.name
+                else -> null
+            }
+            if (actual != expected) return false
+        }
+
+        // Check cooldown last so failed cheap filters don't trigger cooldowns
+        f.cooldownMs?.let { ms ->
+            val now = System.currentTimeMillis()
+            if (cooldowns.size > 10_000) {
+                cooldowns.entries.removeIf { it.value <= now }
+            }
+            val actorKey = extractActorId(event) ?: "global"
+            val bucketKey = "${decl.eventName}:${decl.line}:$actorKey"
+            val expiresAt = cooldowns[bucketKey] ?: 0L
+            if (now < expiresAt) return false
+            cooldowns[bucketKey] = now + ms
+        }
+
+        return true
+    }
 
 private fun extractWorldName(event: Event): String? = when (event) {
     is PlayerEvent -> event.player.world.name
