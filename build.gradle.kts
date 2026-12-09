@@ -1,7 +1,7 @@
 // Kotlin 2.5.0 and Spigot+Paper 1.20.6 and ShadowJar
 plugins {
-    kotlin("jvm") version "2.1.0"
-    id("com.gradleup.shadow") version "9.0.0-beta4"
+    kotlin("jvm") version "2.5.0"
+    id("com.gradleup.shadow") version "9.0.0"
 }
 
 group = "me.dreamfallen"
@@ -27,6 +27,10 @@ tasks.processResources {
     filesMatching("plugin.yml") {
         expand(props)
     }
+}
+
+tasks.jar {
+    enabled = false
 }
 
 tasks.shadowJar {
