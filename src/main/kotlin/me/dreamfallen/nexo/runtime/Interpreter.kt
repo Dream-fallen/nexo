@@ -21,6 +21,13 @@ class Interpreter(
 ) {
     companion object {
         const val MAX_LOOP_ITERATIONS = 100_000
+         private val DURATION_REGEX = Regex(
+        """^(\d+(?:\.\d+)?)\s*(t|tick|ticks|ms|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours)?$"""
+         )
+         private class RefCountedLock {
+             val lock = ReentrantLock()
+             var refs = 0
+         }
         private val namedLocks = ConcurrentHashMap<String, ReentrantLock>()
     }
 
@@ -261,21 +268,30 @@ class Interpreter(
 
             is Stmt.WithContext -> {
                 val ctxVal = evaluate(stmt.contextExpr, env)
-                val lockName = (ctxVal as? NexoValue.Str)?.value
+                val lockName = (ctxval as? NexoValue.Str)?.value
                 if (lockName != null && lockName.startsWith("lock:")) {
-                    val lock = namedLocks.computeIfAbsent(lockName) { ReentrantLock() }
-                    lock.withLock {
-                        execute(stmt.body, env)
+                    val entry = namedLocks.compute(lockName) { _, existing ->
+                        (existing ?: RefCoutnedLock()).apply { refs++ }
+                    }!!
+                    try {
+                        entry.lock.withLock {
+                            execute(stmt.body, env)
+                        }
+                    } finally {
+                        namedLocks.computeIfPresent(lockName) { _, existing ->
+                            existing.refs--
+                            if (existing.refs <= 0) null else existing
+                        }
                     }
                 } else {
                     val scoped = Environment(env)
                     if (stmt.alias != null) {
                         scoped.define(stmt.alias.lexeme, ctxVal)
                     }
-                    execute(stmt.body, scoped)
+                    execute(stmt.Body, scoped)
                 }
             }
-
+            
             is Stmt.Delay -> {
                 val ticks = parseTicks(evaluate(stmt.durationExpr, env), stmt.line)
                 val capturedEnv = Environment(env)
@@ -952,24 +968,16 @@ class Interpreter(
         if (value is NexoValue.Num) return value.asLong()
 
         val str = value.asString().trim().lowercase()
-        val match = Regex(
-            """^(\d+(?:.\d+)?)\s*(t|tick|ticks|ms|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours)?$"""
-        ).matchEntire(str)
-            ?: throw NexoRuntimeException(
-                "Invalid duration format '$str'.",
-                line
-            )
+        val match = DURATION_REGEX.matchEntire(str)
+            ?: throw NexoRuntimeException("Invalid duration format '$str'.", line)
 
         val amount = match.groupValues[1].toDouble()
         return when (match.groupValues[2]) {
             "", "t", "tick", "ticks" -> amount.toLong()
             "ms" -> (amount / 50.0).toLong()
-            "s", "sec", "second", "seconds" ->
-                (amount * 20.0).toLong()
-            "m", "min", "minute", "minutes" ->
-                (amount * 1200.0).toLong()
-            "h", "hr", "hour", "hours" ->
-                (amount * 72000.0).toLong()
+            "s", "sec", "second", "seconds" -> (amount * 20.0).toLong()
+            "m", "min", "minute", "minutes" -> (amount * 1200.0).toLong()
+            "h", "hr", "hour", "hours" -> (amount * 72000.0).toLong()
             else -> amount.toLong()
         }
     }
