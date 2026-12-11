@@ -158,9 +158,9 @@ jobs:
           spawn-monsters=false
           EOF
 
-          # Create self-test scripts (Python mode + JS mode)
           mkdir -p plugins/Nexo/scripts
 
+          # 1. Basic Python smoke test
           cat << 'EOF' > plugins/Nexo/scripts/selftest_py.nx
           using py
 
@@ -172,7 +172,8 @@ jobs:
           let total = add(10, 5)
 
           config:
-            greeting = "ok"
+              greeting = "ok"
+
           persistent boot_count = 0
           boot_count += 1
 
@@ -183,6 +184,7 @@ jobs:
               log("SELFTEST_PY_EVENT_PASS")
           EOF
 
+          # 2. Basic JS smoke test
           cat << 'EOF' > plugins/Nexo/scripts/selftest_js.nx
           using js
 
@@ -195,6 +197,188 @@ jobs:
           log("SELFTEST_JS_PASS res=" + res + " world=" + w.name);
           EOF
 
+          # 3. Advanced JS syntax test (exports symbols for py_adv.nx)
+          cat << 'EOF' > plugins/Nexo/scripts/js_adv.nx
+          using js
+          namespace("nexo_js_adv")
+          @auto_reload(true)
+          @metadata(author="ci", version="1.0")
+          require(plugins=[])
+
+          options {
+              let js_cfg = "cfg_ok";
+          }
+
+          export const JS_MAGIC = 99;
+          session js_sess = 10;
+          js_sess += 5;
+
+          export function js_compute(base, mult = 2, *extras) {
+              let sum = base * mult;
+              for (let x of extras) {
+                  sum += x;
+              }
+              return sum;
+          }
+
+          struct Counter {
+              var count = 0;
+              function inc(step = 1) {
+                  this.count += step;
+                  return this.count;
+              }
+          }
+
+          let c = Counter();
+          c.inc();
+          c.inc(4);
+
+          let doubleFn = x => x * 2;
+          let addFn = (a, b) => { return a + b; };
+          let tern = (c.count == 5 && !false) ? "yes" : "no";
+
+          let swVal = 0;
+          switch (c.count) {
+              case 1, 2 { swVal = 10; }
+              case 5 { swVal = 50; }
+              default { swVal = -1; }
+          }
+
+          let doCount = 0;
+          do {
+              doCount += 1;
+          } while (doCount < 3);
+
+          let caught = false;
+          try {
+              let zero = 1 / 0;
+          } catch (err) {
+              caught = true;
+          } finally {
+              doCount += 1;
+          }
+
+          let mapObj = { a: 10, b: 20 };
+          let optCheck = null?.missing;
+
+          @on("server_load", priority="HIGH", ignore_cancelled=false, chance=100)
+          function onJsServerLoad(e) {
+              log("JS_ADV_EVENT_PASS");
+          }
+
+          log("JS_ADV_PASS count=" + c.count + " fn=" + addFn(doubleFn(3), 4) + " tern=" + tern + " sw=" + swVal + " do=" + doCount + " caught=" + caught + " map=" + mapObj["b"] + " opt=" + optCheck);
+          EOF
+
+          # 4. Advanced Python syntax test (imports from js_adv.nx + tests all Python constructs & Bukkit APIs)
+          cat << 'EOF' > plugins/Nexo/scripts/py_adv.nx
+          using py
+          namespace("nexo_py_adv")
+          import "js_adv" as js_mod
+          from "js_adv" import JS_MAGIC, js_compute
+
+          global py_global = 100
+          state py_state = 50
+          py_global -= 25
+          py_state *= 2
+
+          class Box:
+              let value = 10
+              def boost(self_ignored, amt = 5):
+                  self.value += amt
+                  return self.value
+
+          let box = Box()
+          box.boost()
+          box.boost(15)
+
+          let math_res = (2 ** 3) + (17 // 5) + (10 % 3)
+          let list_demo = [10, 20, 30, 40]
+          list_demo[-1] = 99
+          let has_twenty = 20 in list_demo
+
+          let branch_ok = false
+          unless false:
+              if false:
+                  branch_ok = false
+              elif true and not false:
+                  branch_ok = true
+              else:
+                  branch_ok = false
+
+          parse if is_paper() or not is_paper():
+              let parse_ok = true
+
+          let match_res = 0
+          match box.value:
+              case 10, 20:
+                  match_res = 1
+              case 30:
+                  match_res = 300
+              case _:
+                  match_res = -1
+
+          let loop_sum = 0
+          repeat 5:
+              loop_sum += 2
+
+          let w_idx = 0
+          while w_idx < 5:
+              w_idx += 1
+              if w_idx == 2:
+                  continue
+              if w_idx == 4:
+                  break
+              loop_sum += 1
+
+          let try_ok = false
+          try:
+              let bad = list_demo[999]
+          except err:
+              try_ok = true
+          finally:
+              loop_sum += 1
+
+          with "lock:adv_test":
+              with map_ctx = {"k": "v"} as ctx:
+                  let lock_ok = ctx["k"] == "v"
+
+          # Test Bukkit wrappers (World, Location, Block, ItemStack, Inventory, BossBar)
+          let w = world("world")
+          let loc1 = location(w, 0, 64, 0)
+          let loc2 = loc1.add(1, 1, 1)
+          let dist = loc1.distance(loc2)
+
+          let block_count = 0
+          loop blocks in loc1, loc2 as b:
+              block_count += 1
+
+          let ent_count = 0
+          loop entities in 5 around loc1 as ent:
+              ent_count += 1
+
+          let sword = item("DIAMOND_SWORD", 1, name="&bTest Blade", lore=["Line 1"])
+          sword.add_enchant("sharpness", 5)
+          let inv = inventory(3, title="&6Test Chest")
+          inv.set_item(0, sword)
+          let bar = bossbar("&dTest Bar", color="BLUE", style="SOLID", progress=0.5)
+          bar.remove_all()
+
+          let imported_val = js_compute(3, 4, 1, 2) + JS_MAGIC + js_mod["JS_MAGIC"]
+
+          # Test Schedulers (delay, every, async, sync)
+          after "2t":
+              log("PY_ADV_DELAY_PASS")
+
+          every "2t" for "6t" while true:
+              log("PY_ADV_EVERY_PASS")
+
+          async:
+              sync:
+                  log("PY_ADV_SYNC_PASS")
+
+          log("PY_ADV_PASS box=" + box.value + " math=" + math_res + " last=" + list_demo[-1] + " in=" + has_twenty + " branch=" + branch_ok + " parse=" + parse_ok + " match=" + match_res + " loop=" + loop_sum + " try=" + try_ok + " lock=" + lock_ok + " blocks=" + block_count + " inv=" + inv.get_item(0).type + " imp=" + imported_val)
+          EOF
+
           touch server.log
           mkfifo console_in
           exec 3<>console_in
@@ -202,13 +386,12 @@ jobs:
           timeout 180s java -XX:+UseG1GC -Xms1G -Xmx2G -jar server.jar --nogui < console_in > server.log 2>&1 &
           SERVER_PID=$!
 
-          # Wait until server finishes booting or dies early
           while kill -0 $SERVER_PID 2>/dev/null; do
             if grep -q "Done (" server.log; then
               echo "nexo info" >&3
               sleep 1
               echo "nexo reload" >&3
-              sleep 1
+              sleep 2
               echo "stop" >&3
               break
             fi
@@ -218,16 +401,24 @@ jobs:
           wait $SERVER_PID || true
           cat server.log
 
-          # 1. Verify plugin enabled and loaded the 2 test scripts
-          grep -q "Nexo v.* enabled! Loaded 2 script(s)" server.log
+          # Verify all 4 scripts loaded
+          grep -q "Nexo v.* enabled! Loaded 4 script(s)" server.log
 
-          # 2. Verify Python script ran on startup (boots=1), fired server_load, and persisted state on reload (boots=2)
+          # Verify basic smoke tests + reload persistence
           grep -q "SELFTEST_PY_RUN total=15 len=4 boots=1" server.log
           grep -q "SELFTEST_PY_EVENT_PASS" server.log
           grep -q "SELFTEST_PY_RUN total=15 len=4 boots=2" server.log
-
-          # 3. Verify JS script ran and accessed live Bukkit World object
           grep -q "SELFTEST_JS_PASS res=42 world=world" server.log
 
-          # 4. Fail if any script errors or exceptions occurred
-          ! grep -E "Error occurred while enabling Nexo|Could not load 'plugins/|Failed to load script|Error handling event" server.log
+          # Verify js_adv.nx
+          grep -q "JS_ADV_PASS count=5 fn=10 tern=yes sw=50 do=4 caught=true map=20 opt=null" server.log
+          grep -q "JS_ADV_EVENT_PASS" server.log
+
+          # Verify py_adv.nx + imports + schedulers + Bukkit wrappers
+          grep -q "PY_ADV_PASS box=30 math=12 last=99 in=true branch=true parse=true match=300 loop=13 try=true lock=true blocks=8 inv=DIAMOND_SWORD imp=213" server.log
+          grep -q "PY_ADV_DELAY_PASS" server.log
+          grep -q "PY_ADV_EVERY_PASS" server.log
+          grep -q "PY_ADV_SYNC_PASS" server.log
+
+          # Fail if any script errors or exceptions occurred
+          ! grep -E "Error occurred while enabling Nexo|Could not load 'plugins/|Failed to load script|Error handling event|Error in delayed block|Error in every-timer|Error in async block|Error in sync block" server.log
