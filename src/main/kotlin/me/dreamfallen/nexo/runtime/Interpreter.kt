@@ -20,7 +20,9 @@ class Interpreter(
     val scriptContext: ScriptContext
 ) {
     companion object {
-        const val MAX_LOOP_ITERATIONS = 100_000
+        @Volatile
+        var MAX_LOOP_ITERATIONS = 100_000
+
          private val DURATION_REGEX = Regex(
         """^(\d+(?:\.\d+)?)\s*(t|tick|ticks|ms|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours)?$"""
          )
