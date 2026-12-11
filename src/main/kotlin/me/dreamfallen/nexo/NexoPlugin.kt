@@ -3,9 +3,11 @@ package me.dreamfallen.nexo
 
 import me.dreamfallen.nexo.bukkit.EventBridge
 import me.dreamfallen.nexo.bukkit.ObjectBindings
+import me.dreamfallen.nexo.lang.parser.ParseException
 import me.dreamfallen.nexo.modules.CoreModule
 import me.dreamfallen.nexo.modules.ModuleRegistry
 import me.dreamfallen.nexo.runtime.Environment
+import me.dreamfallen.nexo.runtime.Interpreter
 import me.dreamfallen.nexo.runtime.NexoValue
 import me.dreamfallen.nexo.runtime.ScriptManager
 import org.bukkit.ChatColor
@@ -32,10 +34,14 @@ class NexoPlugin : JavaPlugin() {
         private set
 
     override fun onEnable() {
+        loadPluginConfig()
+
         scriptsFolder = File(dataFolder, "scripts")
         if (!scriptsFolder.exists()) {
             scriptsFolder.mkdirs()
-            createExampleScript()
+            if (config.getBoolean("scripts.create-example", true)) {
+                createExampleScript()
+            }
         }
 
         objectBindings = ObjectBindings(this)
@@ -46,20 +52,17 @@ class NexoPlugin : JavaPlugin() {
         moduleRegistry.register(coreModule)
 
         scriptManager = ScriptManager(this, scriptsFolder) { context ->
-            // Wire Bukkit bridges and module loader into each script's lifecycle context
             context.objectWrapper = { raw -> objectBindings.wrap(raw) }
             context.eventBinder = { decl, interp, env -> eventBridge.bind(decl, interp, env) }
             context.moduleLoader = { reqStmt, env -> moduleRegistry.installInto(reqStmt, context, env) }
             context.onCleanup { moduleRegistry.clearContext(context) }
 
-            // Create script root environment backed by session & persistent stores
             val rootEnv = Environment(
                 parent = null,
                 sessionStore = context.sessionStore,
                 persistentStore = context.persistentStore
             )
 
-            // Pre-populate CoreModule functions into every script's global scope
             val coreExports = LinkedHashMap<String, NexoValue>()
             coreModule.populate(context, coreExports)
             for ((name, value) in coreExports) {
@@ -70,8 +73,6 @@ class NexoPlugin : JavaPlugin() {
         }
 
         val loadedCount = scriptManager.loadAll()
-
-        // Exact log pattern checked by CI workflow
         logger.info("Nexo v${description.version} enabled! Loaded $loadedCount script(s) from ${scriptsFolder.path}")
     }
 
@@ -80,6 +81,20 @@ class NexoPlugin : JavaPlugin() {
             scriptManager.unloadAll()
         }
         logger.info("Nexo disabled.")
+    }
+
+    private fun loadPluginConfig() {
+        saveDefaultConfig()
+        reloadConfig()
+        ParseException.verbose = config.getBoolean("debug.verbose-exceptions", false)
+        Interpreter.MAX_LOOP_ITERATIONS = config.getInt("runtime.max-loop-iterations", 100_000)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun msg(key: String, fallback: String): String {
+        val prefix = config.getString("messages.prefix", "&b[Nexo] &r") ?: ""
+        val raw = config.getString("messages.$key", fallback) ?: fallback
+        return ChatColor.translateAlternateColorCodes('&', prefix + raw)
     }
 
     @Suppress("DEPRECATION")
@@ -94,9 +109,13 @@ class NexoPlugin : JavaPlugin() {
         when (args.firstOrNull()?.lowercase()) {
             "reload" -> {
                 val start = System.currentTimeMillis()
+                loadPluginConfig()
                 val count = scriptManager.loadAll()
                 val elapsed = System.currentTimeMillis() - start
-                sender.sendMessage("${ChatColor.GREEN}[Nexo] Reloaded $count active script(s) in ${elapsed}ms.")
+                val formatted = msg("reload-success", "&aReloaded {count} active script(s) in {time}ms.")
+                    .replace("{count}", count.toString())
+                    .replace("{time}", elapsed.toString())
+                sender.sendMessage(formatted)
             }
             "list" -> {
                 val loaded = scriptManager.getLoadedScripts()
