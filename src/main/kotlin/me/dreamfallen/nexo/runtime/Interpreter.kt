@@ -316,13 +316,12 @@ class Interpreter(
                 val maxTicks = stmt.durationExpr?.let {
                     parseTicks(evaluate(it, env), stmt.line)
                 }
-                val startTick = Bukkit.getCurrentTick()
+                var elapsedTicks = 0L
                 val capturedEnv = Environment(env)
                 var taskId = -1
                 val task = Bukkit.getScheduler().runTaskTimer(plugin, Runnable {
-                    if (maxTicks != null &&
-                        (Bukkit.getCurrentTick() - startTick) >= maxTicks
-                    ) {
+                    elapsedTicks += intervalTicks
+                    if (maxTicks != null && elapsedTicks > maxTicks) {
                         if (taskId != -1) Bukkit.getScheduler().cancelTask(taskId)
                         return@Runnable
                     }
@@ -346,7 +345,7 @@ class Interpreter(
                 }, intervalTicks, intervalTicks)
                 taskId = task.taskId
                 scriptContext.trackTask(taskId)
-            }
+            } 
 
             is Stmt.Async -> {
                 val capturedEnv = Environment(env)
