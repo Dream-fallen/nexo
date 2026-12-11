@@ -491,9 +491,6 @@ class ObjectBindings(private val plugin: JavaPlugin) {
                 wrap(launched)
             }
 
-                wrap(launched)
-            }
-
             else -> super.getProperty(name)
         }
 
