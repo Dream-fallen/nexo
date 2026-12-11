@@ -5,6 +5,7 @@ import me.dreamfallen.nexo.lang.ast.Stmt
 import me.dreamfallen.nexo.lang.ast.Stmt.SyntaxMode
 import me.dreamfallen.nexo.lang.lexer.JsLexer
 import me.dreamfallen.nexo.lang.lexer.PythonLexer
+import me.dreamfallen.nexo.lang.parser.ParseException
 import me.dreamfallen.nexo.lang.parser.Parser
 import org.bukkit.Bukkit
 import org.bukkit.configuration.file.YamlConfiguration
@@ -25,7 +26,6 @@ class ScriptManager(
     private val sessionStores = ConcurrentHashMap<String, MutableMap<String, NexoValue>>()
     private val persistentStore = JsonPersistentStore(plugin, File(plugin.dataFolder, "persistent_vars.yml"))
 
-
     data class LoadedScript(
         val name: String,
         val file: File,
@@ -41,7 +41,6 @@ class ScriptManager(
         persistentStore.startAutoSave(saveIntervalTicks)
 
         if (!scriptsFolder.exists()) return 0
-
         val files = scriptsFolder.walkTopDown()
             .filter { it.isFile && it.extension.equals("nx", ignoreCase = true) && !it.name.startsWith("-") }
             .sortedBy { it.path }
@@ -88,7 +87,7 @@ class ScriptManager(
             false
         } catch (e: Exception) {
             plugin.logger.severe("Failed to load script '$scriptName.nx': ${e.message}")
-            if (me.dreamfallen.nexo.lang.parser.ParseException.verbose) {
+            if (ParseException.verbose) {
                 e.printStackTrace()
             }
             false
@@ -106,7 +105,6 @@ class ScriptManager(
         }
         persistentStore.stopAndFlush()
     }
-
 
     fun getLoadedScripts(): Collection<LoadedScript> = loadedScripts.values
 
@@ -133,6 +131,7 @@ class ScriptManager(
             }
         }
     }
+}
 
 /**
  * Tracks all Bukkit resources (listeners, tasks, commands, recipes, hooks) owned by a single .nx script
@@ -291,7 +290,6 @@ class JsonPersistentStore(
         }, intervalTicks, intervalTicks).taskId
     }
 
-
     fun stopAndFlush() {
         if (flushTaskId != -1) {
             Bukkit.getScheduler().cancelTask(flushTaskId)
@@ -330,7 +328,7 @@ class JsonPersistentStore(
 
     override fun set(key: String, value: NexoValue) {
         cache[key] = value
-        dirty.set(true) // Marks dirty instead of blocking the main thread
+        dirty.set(true)
     }
 
     private fun serialize(v: NexoValue): Any? = when (v) {
@@ -343,3 +341,4 @@ class JsonPersistentStore(
         else -> v.toString()
     }
 }
+
