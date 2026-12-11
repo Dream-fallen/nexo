@@ -1,7 +1,6 @@
 // Exposes '.name', '.sendMessage()', '.give()', etc. on Bukkit objects
 package me.dreamfallen.nexo.bukkit
 
-import me.dreamfallen.nexo.runtime.Environment
 import me.dreamfallen.nexo.runtime.Interpreter
 import me.dreamfallen.nexo.runtime.NexoRuntimeException
 import me.dreamfallen.nexo.runtime.NexoValue
@@ -23,27 +22,25 @@ import org.bukkit.event.entity.EntityDeathEvent
 import org.bukkit.event.entity.ProjectileHitEvent
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.player.*
-import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.ItemFlag
 import org.bukkit.inventory.ItemStack
 import org.bukkit.persistence.PersistentDataContainer
-import org.bukkit.persistence.PersistentDataHolder
 import org.bukkit.persistence.PersistentDataType
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.potion.PotionEffect
 import org.bukkit.potion.PotionEffectType
 import org.bukkit.util.Vector
 import org.joml.Vector3d
-import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class ObjectBindings(private val plugin: JavaPlugin) {
 
-    private val soundCache = java.util.concurrent.ConcurrentHashMap<String, Sound?>()
-    private val potionCache = java.util.concurrent.ConcurrentHashMap<String, PotionEffectType?>()
-    private val attributeCache = java.util.concurrent.ConcurrentHashMap<String, Attribute?>()
-    private val projectileClassCache = java.util.concurrent.ConcurrentHashMap<String, Class<out Projectile>>()
-    private val pdcKeyCache = java.util.concurrent.ConcurrentHashMap<String, NamespacedKey>()
+    private val soundCache = ConcurrentHashMap<String, Sound?>()
+    private val potionCache = ConcurrentHashMap<String, PotionEffectType?>()
+    private val attributeCache = ConcurrentHashMap<String, Attribute?>()
+    private val projectileClassCache = ConcurrentHashMap<String, Class<out Projectile>>()
+    private val pdcKeyCache = ConcurrentHashMap<String, NamespacedKey>()
 
     private fun resolveSound(raw: String): Sound? =
         soundCache.computeIfAbsent(raw) {
@@ -52,7 +49,8 @@ class ObjectBindings(private val plugin: JavaPlugin) {
 
     private fun resolvePotion(raw: String): PotionEffectType? =
         potionCache.computeIfAbsent(raw) {
-            PotionEffectType.getByName(it.uppercase())
+            val clean = it.lowercase().removePrefix("minecraft:")
+            NamespacedKey.fromString(clean)?.let { key -> Registry.EFFECT.get(key) }
         }
 
     private fun resolveAttribute(raw: String): Attribute? =
@@ -64,13 +62,19 @@ class ObjectBindings(private val plugin: JavaPlugin) {
         projectileClassCache.computeIfAbsent(raw) {
             val entityType = runCatching { EntityType.valueOf(it.uppercase()) }.getOrNull()
                 ?: EntityType.ARROW
-            entityType.entityClass?.asSubclass(Projectile::class.java) ?: Arrow::class.java
+            val clazz = entityType.entityClass
+            if (clazz != null && Projectile::class.java.isAssignableFrom(clazz)) {
+                clazz.asSubclass(Projectile::class.java)
+            } else {
+                Arrow::class.java
+            }
         }
 
     private fun resolvePdcKey(key: String): NamespacedKey =
         pdcKeyCache.computeIfAbsent(key.lowercase()) {
             NamespacedKey(plugin, it)
         }
+
     fun wrap(raw: Any?): NexoValue = when (raw) {
         null -> NexoValue.Null
         is NexoValue -> raw
@@ -204,6 +208,7 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             else -> null
         }
 
+        @Suppress("DEPRECATION")
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
                 "cancelled", "is_cancelled" ->
@@ -232,6 +237,7 @@ class ObjectBindings(private val plugin: JavaPlugin) {
 
         override fun unwrap(): Any = entity
 
+        @Suppress("DEPRECATION")
         override fun getProperty(name: String): NexoValue? = when (name) {
             "type" -> NexoValue.Str(entity.type.name)
             "uuid" -> NexoValue.Str(entity.uniqueId.toString())
@@ -267,7 +273,6 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "is_in_water" -> NexoValue.Bool(entity.isInWater)
             "is_in_lava" -> NexoValue.Bool(entity.location.block.type == Material.LAVA)
             "is_glowing" -> NexoValue.Bool(entity.isGlowing)
-            "is_invisible" -> NexoValue.Bool(entity.isInvisible)
             "is_invulnerable" -> NexoValue.Bool(entity.isInvulnerable)
             "is_silent" -> NexoValue.Bool(entity.isSilent)
             "has_gravity" -> NexoValue.Bool(entity.hasGravity())
@@ -303,56 +308,36 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "set_rotation", "setRotation" -> fn("set_rotation") { args, _ ->
-                val yaw =
-                    args.getOrNull(0)?.asDouble("yaw")?.toFloat()
-                        ?: entity.location.yaw
-                val pitch =
-                    args.getOrNull(1)?.asDouble("pitch")?.toFloat()
-                        ?: entity.location.pitch
+                val yaw = args.getOrNull(0)?.asDouble("yaw")?.toFloat() ?: entity.location.yaw
+                val pitch = args.getOrNull(1)?.asDouble("pitch")?.toFloat() ?: entity.location.pitch
                 entity.setRotation(yaw, pitch)
                 NexoValue.Null
             }
 
             "data" -> fn("data") { args, _ ->
-                readPdc(
-                    entity.persistentDataContainer,
-                    args.firstOrNull()?.asString() ?: "",
-                )
+                readPdc(entity.persistentDataContainer, args.firstOrNull()?.asString() ?: "")
             }
 
             "has_data" -> fn("has_data") { args, _ ->
-                NexoValue.Bool(
-                    hasPdc(
-                        entity.persistentDataContainer,
-                        args.firstOrNull()?.asString() ?: "",
-                    )
-                )
+                NexoValue.Bool(hasPdc(entity.persistentDataContainer, args.firstOrNull()?.asString() ?: ""))
             }
 
             "set_data" -> fn("set_data") { args, _ ->
                 if (args.size >= 2) {
-                    writePdc(
-                        entity.persistentDataContainer,
-                        args[0].asString(),
-                        args[1],
-                    )
+                    writePdc(entity.persistentDataContainer, args[0].asString(), args[1])
                 }
                 NexoValue.Null
             }
 
             "remove_data" -> fn("remove_data") { args, _ ->
-                args.firstOrNull()?.let {
-                    removePdc(
-                        entity.persistentDataContainer,
-                        it.asString(),
-                    )
-                }
+                args.firstOrNull()?.let { removePdc(entity.persistentDataContainer, it.asString()) }
                 NexoValue.Null
             }
 
             else -> null
         }
 
+        @Suppress("DEPRECATION")
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
                 "velocity" -> {
@@ -367,8 +352,7 @@ class ObjectBindings(private val plugin: JavaPlugin) {
                         else colorize(value.asString())
 
                 "ticks_lived" ->
-                    entity.ticksLived =
-                        value.asDouble().toInt().coerceAtLeast(1)
+                    entity.ticksLived = value.asDouble().toInt().coerceAtLeast(1)
 
                 "fall_distance" ->
                     entity.fallDistance = value.asDouble().toFloat()
@@ -380,7 +364,6 @@ class ObjectBindings(private val plugin: JavaPlugin) {
                     entity.freezeTicks = value.asDouble().toInt()
 
                 "is_glowing" -> entity.isGlowing = value.isTruthy()
-                "is_invisible" -> entity.isInvisible = value.isTruthy()
                 "is_invulnerable" -> entity.isInvulnerable = value.isTruthy()
                 "is_silent" -> entity.isSilent = value.isTruthy()
                 "has_gravity" -> entity.setGravity(value.isTruthy())
@@ -405,14 +388,12 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "eye_location" -> wrap(living.eyeLocation)
             "eye_height" -> NexoValue.Num(living.eyeHeight)
             "active_item" -> wrap(living.itemInUse)
-            "active_item_ticks" ->
-                NexoValue.Num(living.itemInUseRemainingTime.toDouble())
-            "active_hand" -> NexoValue.Str(living.activeItemHand.name)
             "has_ai" -> NexoValue.Bool(living.hasAI())
             "is_collidable" -> NexoValue.Bool(living.isCollidable)
             "is_gliding" -> NexoValue.Bool(living.isGliding)
             "is_swimming" -> NexoValue.Bool(living.isSwimming)
             "is_climbing" -> NexoValue.Bool(living.isClimbing)
+            "is_invisible" -> NexoValue.Bool(living.isInvisible)
             "killer" -> wrap(living.killer)
 
             "damage" -> fn("damage") { args, _ ->
@@ -424,12 +405,9 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "heal" -> fn("heal") { args, _ ->
-                val max =
-                    living.getAttribute(Attribute.GENERIC_MAX_HEALTH)?.value
-                        ?: 20.0
+                val max = living.getAttribute(Attribute.GENERIC_MAX_HEALTH)?.value ?: 20.0
                 val amt = args.firstOrNull()?.asDouble("heal") ?: max
-                living.health =
-                    (living.health + amt).coerceAtMost(max)
+                living.health = (living.health + amt).coerceAtMost(max)
                 NexoValue.Null
             }
 
@@ -448,29 +426,19 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "remove_potion" -> fn("remove_potion") { args, _ ->
-                val typeName =
-                    args.getOrNull(0)?.asString()?.uppercase()
-                        ?: return@fn NexoValue.Null
-                PotionEffectType.getByName(typeName)?.let {
-                    living.removePotionEffect(it)
-                }
+                val typeName = args.getOrNull(0)?.asString() ?: return@fn NexoValue.Null
+                resolvePotion(typeName)?.let { living.removePotionEffect(it) }
                 NexoValue.Null
             }
 
             "clear_potions" -> fn("clear_potions") { _, _ ->
-                living.activePotionEffects.forEach {
-                    living.removePotionEffect(it.type)
-                }
+                living.activePotionEffects.forEach { living.removePotionEffect(it.type) }
                 NexoValue.Null
             }
 
             "has_potion" -> fn("has_potion") { args, _ ->
-                val typeName =
-                    args.getOrNull(0)?.asString()?.uppercase()
-                        ?: return@fn NexoValue.Bool(false)
-                val type =
-                    PotionEffectType.getByName(typeName)
-                        ?: return@fn NexoValue.Bool(false)
+                val typeName = args.getOrNull(0)?.asString() ?: return@fn NexoValue.Bool(false)
+                val type = resolvePotion(typeName) ?: return@fn NexoValue.Bool(false)
                 NexoValue.Bool(living.hasPotionEffect(type))
             }
 
@@ -497,24 +465,21 @@ class ObjectBindings(private val plugin: JavaPlugin) {
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
                 "health" ->
-                    living.health =
-                        value.asDouble("health").coerceAtLeast(0.0)
+                    living.health = value.asDouble("health").coerceAtLeast(0.0)
 
                 "max_health" ->
-                    living
-                        .getAttribute(Attribute.GENERIC_MAX_HEALTH)
-                        ?.baseValue = value.asDouble("max_health")
+                    living.getAttribute(Attribute.GENERIC_MAX_HEALTH)?.baseValue =
+                        value.asDouble("max_health")
 
                 "absorption" ->
-                    living.absorptionAmount =
-                        value.asDouble("absorption")
+                    living.absorptionAmount = value.asDouble("absorption")
 
                 "scale" ->
-                    living
-                        .getAttribute(Attribute.GENERIC_SCALE)
-                        ?.baseValue = value.asDouble("scale")
+                    living.getAttribute(Attribute.GENERIC_SCALE)?.baseValue =
+                        value.asDouble("scale")
 
                 "has_ai" -> living.setAI(value.isTruthy())
+                "is_invisible" -> living.isInvisible = value.isTruthy()
                 else -> super.setProperty(name, value)
             }
         }
@@ -527,13 +492,12 @@ class ObjectBindings(private val plugin: JavaPlugin) {
     inner class PlayerWrapper(val player: Player) :
         LivingEntityWrapper(player) {
 
+        @Suppress("DEPRECATION")
         override fun getProperty(name: String): NexoValue? = when (name) {
             "name" -> NexoValue.Str(player.name)
             "display_name" -> NexoValue.Str(player.displayName)
             "tab_name" -> NexoValue.Str(player.playerListName)
-            "ip" -> NexoValue.Str(
-                player.address?.address?.hostAddress ?: "unknown"
-            )
+            "ip" -> NexoValue.Str(player.address?.address?.hostAddress ?: "unknown")
             "ping" -> NexoValue.Num(player.ping.toDouble())
             "locale" -> NexoValue.Str(player.locale)
             "gamemode" -> NexoValue.Str(player.gameMode.name)
@@ -542,16 +506,13 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "exhaustion" -> NexoValue.Num(player.exhaustion.toDouble())
             "exp" -> NexoValue.Num(player.exp.toDouble())
             "level" -> NexoValue.Num(player.level.toDouble())
-            "total_exp" ->
-                NexoValue.Num(player.totalExperience.toDouble())
+            "total_exp" -> NexoValue.Num(player.totalExperience.toDouble())
             "walk_speed" -> NexoValue.Num(player.walkSpeed.toDouble())
             "fly_speed" -> NexoValue.Num(player.flySpeed.toDouble())
             "inventory" -> wrap(player.inventory)
             "ender_chest" -> wrap(player.enderChest)
-            "open_inventory" ->
-                wrap(player.openInventory.topInventory)
-            "held_slot" ->
-                NexoValue.Num(player.inventory.heldItemSlot.toDouble())
+            "open_inventory" -> wrap(player.openInventory.topInventory)
+            "held_slot" -> NexoValue.Num(player.inventory.heldItemSlot.toDouble())
             "main_hand" -> wrap(player.inventory.itemInMainHand)
             "off_hand" -> wrap(player.inventory.itemInOffHand)
             "helmet" -> wrap(player.inventory.helmet)
@@ -573,43 +534,29 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "is_hand_raised" -> NexoValue.Bool(player.isHandRaised)
 
             "send", "send_message", "sendMessage" -> fn(name) { args, _ ->
-                args.firstOrNull()?.let {
-                    player.sendMessage(colorize(it.asString()))
-                }
+                args.firstOrNull()?.let { player.sendMessage(colorize(it.asString())) }
                 NexoValue.Null
             }
 
-            "send_actionbar", "sendActionbar" ->
-                fn(name) { args, _ ->
-                    val msg =
-                        colorize(args.firstOrNull()?.asString() ?: "")
-                    player.spigot().sendMessage(
-                        net.md_5.bungee.api.ChatMessageType.ACTION_BAR,
-                        net.md_5.bungee.api.chat.TextComponent(msg),
-                    )
-                    NexoValue.Null
-                }
+            "send_actionbar", "sendActionbar" -> fn(name) { args, _ ->
+                val msg = colorize(args.firstOrNull()?.asString() ?: "")
+                player.spigot().sendMessage(
+                    net.md_5.bungee.api.ChatMessageType.ACTION_BAR,
+                    net.md_5.bungee.api.chat.TextComponent(msg),
+                )
+                NexoValue.Null
+            }
 
             "send_title", "sendTitle" -> fn(name) { args, named ->
-                val title =
-                    colorize(args.getOrNull(0)?.asString() ?: "")
+                val title = colorize(args.getOrNull(0)?.asString() ?: "")
                 val sub = colorize(
                     args.getOrNull(1)?.asString()
                         ?: named["subtitle"]?.asString()
                         ?: ""
                 )
-                val fadeIn =
-                    (args.getOrNull(2) ?: named["fade_in"])
-                        ?.asDouble()?.toInt()
-                        ?: 10
-                val stay =
-                    (args.getOrNull(3) ?: named["stay"])
-                        ?.asDouble()?.toInt()
-                        ?: 70
-                val fadeOut =
-                    (args.getOrNull(4) ?: named["fade_out"])
-                        ?.asDouble()?.toInt()
-                        ?: 20
+                val fadeIn = (args.getOrNull(2) ?: named["fade_in"])?.asDouble()?.toInt() ?: 10
+                val stay = (args.getOrNull(3) ?: named["stay"])?.asDouble()?.toInt() ?: 70
+                val fadeOut = (args.getOrNull(4) ?: named["fade_out"])?.asDouble()?.toInt() ?: 20
                 player.sendTitle(title, sub, fadeIn, stay, fadeOut)
                 NexoValue.Null
             }
@@ -635,11 +582,8 @@ class ObjectBindings(private val plugin: JavaPlugin) {
 
             "give", "give_or_drop" -> fn(name) { args, _ ->
                 for (arg in args) {
-                    val stack =
-                        (arg as? ItemWrapper)?.item
-                            ?: continue
-                    val leftover =
-                        player.inventory.addItem(stack.clone())
+                    val stack = (arg as? ItemWrapper)?.item ?: continue
+                    val leftover = player.inventory.addItem(stack.clone())
                     leftover.values.forEach {
                         player.world.dropItemNaturally(player.location, it)
                     }
@@ -647,43 +591,32 @@ class ObjectBindings(private val plugin: JavaPlugin) {
                 NexoValue.Null
             }
 
-            "has_permission", "hasPermission" ->
-                fn(name) { args, _ ->
-                    val perm =
-                        args.firstOrNull()?.asString()
-                            ?: return@fn NexoValue.Bool(false)
-                    NexoValue.Bool(player.hasPermission(perm))
-                }
+            "has_permission", "hasPermission" -> fn(name) { args, _ ->
+                val perm = args.firstOrNull()?.asString() ?: return@fn NexoValue.Bool(false)
+                NexoValue.Bool(player.hasPermission(perm))
+            }
 
             "kick" -> fn("kick") { args, _ ->
-                player.kickPlayer(
-                    colorize(
-                        args.firstOrNull()?.asString() ?: "Kicked"
-                    )
-                )
+                player.kickPlayer(colorize(args.firstOrNull()?.asString() ?: "Kicked"))
                 NexoValue.Null
             }
 
             "set_gamemode" -> fn("set_gamemode") { args, _ ->
-                val gm =
-                    args.firstOrNull()?.asString()?.uppercase()?.let {
-                        runCatching { GameMode.valueOf(it) }.getOrNull()
-                    }
+                val gm = args.firstOrNull()?.asString()?.uppercase()?.let {
+                    runCatching { GameMode.valueOf(it) }.getOrNull()
+                }
                 if (gm != null) player.gameMode = gm
                 NexoValue.Null
             }
 
             "perform_command" -> fn("perform_command") { args, _ ->
-                val cmd =
-                    args.firstOrNull()?.asString()?.removePrefix("/")
-                        ?: return@fn NexoValue.Bool(false)
+                val cmd = args.firstOrNull()?.asString()?.removePrefix("/")
+                    ?: return@fn NexoValue.Bool(false)
                 NexoValue.Bool(player.performCommand(cmd))
             }
 
             "open_inventory" -> fn("open_inventory") { args, _ ->
-                (args.firstOrNull() as? InventoryWrapper)
-                    ?.inv
-                    ?.let { player.openInventory(it) }
+                (args.firstOrNull() as? InventoryWrapper)?.inv?.let { player.openInventory(it) }
                 NexoValue.Null
             }
 
@@ -698,93 +631,37 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "target_block" -> fn("target_block") { args, _ ->
-                val dist =
-                    args.firstOrNull()?.asDouble()?.toInt() ?: 5
+                val dist = args.firstOrNull()?.asDouble()?.toInt() ?: 5
                 wrap(player.getTargetBlockExact(dist))
             }
 
             else -> super.getProperty(name)
         }
 
+        @Suppress("DEPRECATION")
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
-                "display_name" ->
-                    player.setDisplayName(
-                        colorize(value.asString())
-                    )
-
-                "tab_name" ->
-                    player.setPlayerListName(
-                        colorize(value.asString())
-                    )
-
-                "gamemode" ->
-                    runCatching {
-                        GameMode.valueOf(value.asString().uppercase())
-                    }.getOrNull()?.let { player.gameMode = it }
-
-                "food_level" ->
-                    player.foodLevel =
-                        value.asDouble().toInt().coerceIn(0, 20)
-
-                "saturation" ->
-                    player.saturation = value.asDouble().toFloat()
-
-                "exhaustion" ->
-                    player.exhaustion = value.asDouble().toFloat()
-
-                "exp" ->
-                    player.exp =
-                        value.asDouble().toFloat().coerceIn(0f, 1f)
-
-                "level" ->
-                    player.level =
-                        value.asDouble().toInt().coerceAtLeast(0)
-
-                "walk_speed" ->
-                    player.walkSpeed =
-                        value.asDouble().toFloat().coerceIn(-1f, 1f)
-
-                "fly_speed" ->
-                    player.flySpeed =
-                        value.asDouble().toFloat().coerceIn(-1f, 1f)
-
-                "held_slot" ->
-                    player.inventory.heldItemSlot =
-                        value.asDouble().toInt().coerceIn(0, 8)
-
-                "main_hand" ->
-                    player.inventory.setItemInMainHand(
-                        (value as? ItemWrapper)?.item
-                    )
-
-                "off_hand" ->
-                    player.inventory.setItemInOffHand(
-                        (value as? ItemWrapper)?.item
-                    )
-
-                "helmet" ->
-                    player.inventory.helmet =
-                        (value as? ItemWrapper)?.item
-
-                "chestplate" ->
-                    player.inventory.chestplate =
-                        (value as? ItemWrapper)?.item
-
-                "leggings" ->
-                    player.inventory.leggings =
-                        (value as? ItemWrapper)?.item
-
-                "boots" ->
-                    player.inventory.boots =
-                        (value as? ItemWrapper)?.item
-
-                "is_flying" ->
-                    player.isFlying = value.isTruthy()
-
-                "allow_flight" ->
-                    player.allowFlight = value.isTruthy()
-
+                "display_name" -> player.setDisplayName(colorize(value.asString()))
+                "tab_name" -> player.setPlayerListName(colorize(value.asString()))
+                "gamemode" -> runCatching {
+                    GameMode.valueOf(value.asString().uppercase())
+                }.getOrNull()?.let { player.gameMode = it }
+                "food_level" -> player.foodLevel = value.asDouble().toInt().coerceIn(0, 20)
+                "saturation" -> player.saturation = value.asDouble().toFloat()
+                "exhaustion" -> player.exhaustion = value.asDouble().toFloat()
+                "exp" -> player.exp = value.asDouble().toFloat().coerceIn(0f, 1f)
+                "level" -> player.level = value.asDouble().toInt().coerceAtLeast(0)
+                "walk_speed" -> player.walkSpeed = value.asDouble().toFloat().coerceIn(-1f, 1f)
+                "fly_speed" -> player.flySpeed = value.asDouble().toFloat().coerceIn(-1f, 1f)
+                "held_slot" -> player.inventory.heldItemSlot = value.asDouble().toInt().coerceIn(0, 8)
+                "main_hand" -> player.inventory.setItemInMainHand((value as? ItemWrapper)?.item)
+                "off_hand" -> player.inventory.setItemInOffHand((value as? ItemWrapper)?.item)
+                "helmet" -> player.inventory.helmet = (value as? ItemWrapper)?.item
+                "chestplate" -> player.inventory.chestplate = (value as? ItemWrapper)?.item
+                "leggings" -> player.inventory.leggings = (value as? ItemWrapper)?.item
+                "boots" -> player.inventory.boots = (value as? ItemWrapper)?.item
+                "is_flying" -> player.isFlying = value.isTruthy()
+                "allow_flight" -> player.allowFlight = value.isTruthy()
                 else -> super.setProperty(name, value)
             }
         }
@@ -800,6 +677,7 @@ class ObjectBindings(private val plugin: JavaPlugin) {
 
         override fun unwrap(): Any = block
 
+        @Suppress("DEPRECATION")
         override fun getProperty(name: String): NexoValue? = when (name) {
             "type" -> NexoValue.Str(block.type.name)
             "location" -> wrap(block.location)
@@ -820,10 +698,9 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "data_string" -> NexoValue.Str(block.blockData.asString)
 
             "set_type" -> fn("set_type") { args, _ ->
-                val mat =
-                    args.firstOrNull()?.asString()?.uppercase()?.let {
-                        Material.matchMaterial(it)
-                    }
+                val mat = args.firstOrNull()?.asString()?.uppercase()?.let {
+                    Material.matchMaterial(it)
+                }
                 if (mat != null) block.type = mat
                 NexoValue.Null
             }
@@ -833,35 +710,23 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "relative" -> fn("relative") { args, _ ->
-                val face =
-                    args.firstOrNull()?.asString()?.uppercase()?.let {
-                        runCatching { BlockFace.valueOf(it) }.getOrNull()
-                    } ?: BlockFace.UP
-                val dist =
-                    args.getOrNull(1)?.asDouble()?.toInt() ?: 1
+                val face = args.firstOrNull()?.asString()?.uppercase()?.let {
+                    runCatching { BlockFace.valueOf(it) }.getOrNull()
+                } ?: BlockFace.UP
+                val dist = args.getOrNull(1)?.asDouble()?.toInt() ?: 1
                 wrap(block.getRelative(face, dist))
             }
 
             "data" -> fn("data") { args, _ ->
-                val pdc =
-                    (block.state as? TileState)?.persistentDataContainer
-                        ?: return@fn NexoValue.Null
-                readPdc(
-                    pdc,
-                    args.firstOrNull()?.asString() ?: "",
-                )
+                val pdc = (block.state as? TileState)?.persistentDataContainer
+                    ?: return@fn NexoValue.Null
+                readPdc(pdc, args.firstOrNull()?.asString() ?: "")
             }
 
             "set_data" -> fn("set_data") { args, _ ->
-                val state =
-                    block.state as? TileState
-                        ?: return@fn NexoValue.Null
+                val state = block.state as? TileState ?: return@fn NexoValue.Null
                 if (args.size >= 2) {
-                    writePdc(
-                        state.persistentDataContainer,
-                        args[0].asString(),
-                        args[1],
-                    )
+                    writePdc(state.persistentDataContainer, args[0].asString(), args[1])
                     state.update()
                 }
                 NexoValue.Null
@@ -872,15 +737,8 @@ class ObjectBindings(private val plugin: JavaPlugin) {
 
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
-                "type" ->
-                    Material.matchMaterial(
-                        value.asString().uppercase()
-                    )?.let { block.type = it }
-
-                "data_string" ->
-                    block.blockData =
-                        Bukkit.createBlockData(value.asString())
-
+                "type" -> Material.matchMaterial(value.asString().uppercase())?.let { block.type = it }
+                "data_string" -> block.blockData = Bukkit.createBlockData(value.asString())
                 else -> super.setProperty(name, value)
             }
         }
@@ -892,136 +750,76 @@ class ObjectBindings(private val plugin: JavaPlugin) {
 
         override fun unwrap(): Any = item
 
+        @Suppress("DEPRECATION")
         override fun getProperty(name: String): NexoValue? = when (name) {
             "type" -> NexoValue.Str(item.type.name)
             "amount" -> NexoValue.Num(item.amount.toDouble())
-            "max_stack_size" ->
-                NexoValue.Num(item.maxStackSize.toDouble())
+            "max_stack_size" -> NexoValue.Num(item.maxStackSize.toDouble())
             "name" -> NexoValue.Str(item.itemMeta?.displayName ?: "")
             "lore" -> NexoValue.ListVal(
-                (item.itemMeta?.lore ?: emptyList())
-                    .map { NexoValue.Str(it) }
-                    .toMutableList()
+                (item.itemMeta?.lore ?: emptyList()).map { NexoValue.Str(it) }.toMutableList()
             )
-            "is_empty", "is_air" ->
-                NexoValue.Bool(item.type.isAir || item.amount <= 0)
-
-            "is_unbreakable" ->
-                NexoValue.Bool(item.itemMeta?.isUnbreakable ?: false)
-
+            "is_empty", "is_air" -> NexoValue.Bool(item.type.isAir || item.amount <= 0)
+            "is_unbreakable" -> NexoValue.Bool(item.itemMeta?.isUnbreakable ?: false)
             "custom_model_data" -> item.itemMeta?.let {
-                if (it.hasCustomModelData()) {
-                    NexoValue.Num(it.customModelData.toDouble())
-                } else {
-                    NexoValue.Null
-                }
+                if (it.hasCustomModelData()) NexoValue.Num(it.customModelData.toDouble()) else NexoValue.Null
             } ?: NexoValue.Null
 
             "set_name" -> fn("set_name") { args, _ ->
-                val meta =
-                    item.itemMeta
-                        ?: return@fn NexoValue.Null
-                meta.setDisplayName(
-                    colorize(args.firstOrNull()?.asString() ?: "")
-                )
+                val meta = item.itemMeta ?: return@fn NexoValue.Null
+                meta.setDisplayName(colorize(args.firstOrNull()?.asString() ?: ""))
                 item.itemMeta = meta
                 NexoValue.Null
             }
 
             "set_lore" -> fn("set_lore") { args, _ ->
-                val meta =
-                    item.itemMeta
-                        ?: return@fn NexoValue.Null
-                val lines =
-                    if (args.size == 1 && args[0] is NexoValue.ListVal) {
-                        (args[0] as NexoValue.ListVal).elements.map {
-                            colorize(it.asString())
-                        }
-                    } else {
-                        args.map { colorize(it.asString()) }
-                    }
+                val meta = item.itemMeta ?: return@fn NexoValue.Null
+                val lines = if (args.size == 1 && args[0] is NexoValue.ListVal) {
+                    (args[0] as NexoValue.ListVal).elements.map { colorize(it.asString()) }
+                } else {
+                    args.map { colorize(it.asString()) }
+                }
                 meta.lore = lines
                 item.itemMeta = meta
                 NexoValue.Null
             }
 
             "add_enchant" -> fn("add_enchant") { args, _ ->
-                val enchName =
-                    args.getOrNull(0)?.asString()?.lowercase()
-                        ?.removePrefix("minecraft:")
-                        ?: return@fn NexoValue.Null
-                val ench =
-                    Enchantment.getByKey(
-                        NamespacedKey.minecraft(enchName)
-                    ) ?: return@fn NexoValue.Null
-                val lvl =
-                    args.getOrNull(1)?.asDouble()?.toInt() ?: 1
+                val enchName = args.getOrNull(0)?.asString()?.lowercase()?.removePrefix("minecraft:")
+                    ?: return@fn NexoValue.Null
+                val ench = Registry.ENCHANTMENT.get(NamespacedKey.minecraft(enchName))
+                    ?: return@fn NexoValue.Null
+                val lvl = args.getOrNull(1)?.asDouble()?.toInt() ?: 1
                 item.addUnsafeEnchantment(ench, lvl)
                 NexoValue.Null
             }
 
             "add_item_flags" -> fn("add_item_flags") { args, _ ->
-                val meta =
-                    item.itemMeta
-                        ?: return@fn NexoValue.Null
+                val meta = item.itemMeta ?: return@fn NexoValue.Null
                 for (a in args) {
-                    runCatching {
-                        ItemFlag.valueOf(a.asString().uppercase())
-                    }.getOrNull()?.let { meta.addItemFlags(it) }
+                    runCatching { ItemFlag.valueOf(a.asString().uppercase()) }.getOrNull()
+                        ?.let { meta.addItemFlags(it) }
                 }
                 item.itemMeta = meta
                 NexoValue.Null
             }
 
-            "clone" -> fn("clone") { _, _ ->
-                wrap(item.clone())
-            }
+            "clone" -> fn("clone") { _, _ -> wrap(item.clone()) }
 
             else -> null
         }
 
+        @Suppress("DEPRECATION")
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
-                "type" ->
-                    Material.matchMaterial(
-                        value.asString().uppercase()
-                    )?.let { item.type = it }
-
-                "amount" ->
-                    item.amount = value.asDouble().toInt()
-
-                "name" ->
-                    item.itemMeta =
-                        item.itemMeta?.apply {
-                            setDisplayName(
-                                colorize(value.asString())
-                            )
-                        }
-
-                "lore" ->
-                    if (value is NexoValue.ListVal) {
-                        item.itemMeta =
-                            item.itemMeta?.apply {
-                                lore = value.elements.map {
-                                    colorize(it.asString())
-                                }
-                            }
-                    }
-
-                "is_unbreakable" ->
-                    item.itemMeta =
-                        item.itemMeta?.apply {
-                            isUnbreakable = value.isTruthy()
-                        }
-
-                "custom_model_data" ->
-                    item.itemMeta =
-                        item.itemMeta?.apply {
-                            setCustomModelData(
-                                value.asDouble().toInt()
-                            )
-                        }
-
+                "type" -> Material.matchMaterial(value.asString().uppercase())?.let { item.type = it }
+                "amount" -> item.amount = value.asDouble().toInt()
+                "name" -> item.itemMeta = item.itemMeta?.apply { setDisplayName(colorize(value.asString())) }
+                "lore" -> if (value is NexoValue.ListVal) {
+                    item.itemMeta = item.itemMeta?.apply { lore = value.elements.map { colorize(it.asString()) } }
+                }
+                "is_unbreakable" -> item.itemMeta = item.itemMeta?.apply { isUnbreakable = value.isTruthy() }
+                "custom_model_data" -> item.itemMeta = item.itemMeta?.apply { setCustomModelData(value.asDouble().toInt()) }
                 else -> super.setProperty(name, value)
             }
         }
@@ -1044,16 +842,12 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "block_y" -> NexoValue.Num(loc.blockY.toDouble())
             "block_z" -> NexoValue.Num(loc.blockZ.toDouble())
             "block" -> wrap(loc.block)
-            "vector" ->
-                NexoValue.Vec3(
-                    Vector3d(loc.x, loc.y, loc.z)
-                )
+            "vector" -> NexoValue.Vec3(Vector3d(loc.x, loc.y, loc.z))
 
             "add" -> fn("add") { args, _ ->
                 val cloned = loc.clone()
                 if (args.size == 1 && args[0] is NexoValue.Vec3) {
-                    val v =
-                        (args[0] as NexoValue.Vec3).value
+                    val v = (args[0] as NexoValue.Vec3).value
                     cloned.add(v.x, v.y, v.z)
                 } else {
                     cloned.add(
@@ -1066,20 +860,14 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "distance" -> fn("distance") { args, _ ->
-                val other =
-                    (args.firstOrNull() as? LocationWrapper)?.loc
-                        ?: throw NexoRuntimeException(
-                            "distance() requires a Location."
-                        )
+                val other = (args.firstOrNull() as? LocationWrapper)?.loc
+                    ?: throw NexoRuntimeException("distance() requires a Location.")
                 NexoValue.Num(loc.distance(other))
             }
 
             "nearby_entities" -> fn("nearby_entities") { args, _ ->
-                val r =
-                    args.firstOrNull()?.asDouble() ?: 5.0
-                val w =
-                    loc.world
-                        ?: return@fn NexoValue.ListVal(mutableListOf())
+                val r = args.firstOrNull()?.asDouble() ?: 5.0
+                val w = loc.world ?: return@fn NexoValue.ListVal(mutableListOf())
                 wrap(w.getNearbyEntities(loc, r, r, r))
             }
 
@@ -1115,18 +903,12 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "entities" -> wrap(world.entities)
             "is_day" -> NexoValue.Bool(world.time in 0..12300)
             "is_night" -> NexoValue.Bool(world.time !in 0..12300)
-            "is_raining", "has_storm" ->
-                NexoValue.Bool(world.hasStorm())
-            "is_thundering" ->
-                NexoValue.Bool(world.isThundering)
+            "is_raining", "has_storm" -> NexoValue.Bool(world.hasStorm())
+            "is_thundering" -> NexoValue.Bool(world.isThundering)
 
             "block_at" -> fn("block_at") { args, _ ->
                 if (args.size == 1 && args[0] is LocationWrapper) {
-                    wrap(
-                        world.getBlockAt(
-                            (args[0] as LocationWrapper).loc
-                        )
-                    )
+                    wrap(world.getBlockAt((args[0] as LocationWrapper).loc))
                 } else {
                     wrap(
                         world.getBlockAt(
@@ -1139,55 +921,35 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             }
 
             "set_block" -> fn("set_block") { args, _ ->
-                val l =
-                    (args.getOrNull(0) as? LocationWrapper)?.loc
-                        ?: return@fn NexoValue.Null
-                val mat =
-                    args.getOrNull(1)?.asString()?.uppercase()?.let {
-                        Material.matchMaterial(it)
-                    } ?: return@fn NexoValue.Null
+                val l = (args.getOrNull(0) as? LocationWrapper)?.loc ?: return@fn NexoValue.Null
+                val mat = args.getOrNull(1)?.asString()?.uppercase()?.let {
+                    Material.matchMaterial(it)
+                } ?: return@fn NexoValue.Null
                 world.getBlockAt(l).type = mat
                 NexoValue.Null
             }
 
             "spawn" -> fn("spawn") { args, _ ->
-                val l =
-                    (args.getOrNull(0) as? LocationWrapper)?.loc
-                        ?: return@fn NexoValue.Null
-                val et =
-                    args.getOrNull(1)?.asString()?.uppercase()?.let {
-                        runCatching { EntityType.valueOf(it) }.getOrNull()
-                    } ?: return@fn NexoValue.Null
+                val l = (args.getOrNull(0) as? LocationWrapper)?.loc ?: return@fn NexoValue.Null
+                val et = args.getOrNull(1)?.asString()?.uppercase()?.let {
+                    runCatching { EntityType.valueOf(it) }.getOrNull()
+                } ?: return@fn NexoValue.Null
                 wrap(world.spawnEntity(l, et))
             }
 
-            "strike_lightning" ->
-                fn("strike_lightning") { args, _ ->
-                    val l =
-                        (args.getOrNull(0) as? LocationWrapper)?.loc
-                            ?: return@fn NexoValue.Null
-                    val effectOnly =
-                        args.getOrNull(1)?.isTruthy() ?: false
-                    wrap(
-                        if (effectOnly) {
-                            world.strikeLightningEffect(l)
-                        } else {
-                            world.strikeLightning(l)
-                        }
-                    )
-                }
+            "strike_lightning" -> fn("strike_lightning") { args, _ ->
+                val l = (args.getOrNull(0) as? LocationWrapper)?.loc ?: return@fn NexoValue.Null
+                val effectOnly = args.getOrNull(1)?.isTruthy() ?: false
+                wrap(if (effectOnly) world.strikeLightningEffect(l) else world.strikeLightning(l))
+            }
 
             else -> null
         }
 
         override fun setProperty(name: String, value: NexoValue) {
             when (name) {
-                "time" ->
-                    world.time = value.asDouble().toLong()
-
-                "full_time" ->
-                    world.fullTime = value.asDouble().toLong()
-
+                "time" -> world.time = value.asDouble().toLong()
+                "full_time" -> world.fullTime = value.asDouble().toLong()
                 else -> super.setProperty(name, value)
             }
         }
@@ -1207,34 +969,27 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "viewers" -> wrap(inv.viewers)
 
             "get_item" -> fn("get_item") { args, _ ->
-                val slot =
-                    args.firstOrNull()?.asDouble()?.toInt() ?: 0
+                val slot = args.firstOrNull()?.asDouble()?.toInt() ?: 0
                 wrap(inv.getItem(slot))
             }
 
             "set_item" -> fn("set_item") { args, _ ->
-                val slot =
-                    args.getOrNull(0)?.asDouble()?.toInt() ?: 0
-                val stack =
-                    (args.getOrNull(1) as? ItemWrapper)?.item
+                val slot = args.getOrNull(0)?.asDouble()?.toInt() ?: 0
+                val stack = (args.getOrNull(1) as? ItemWrapper)?.item
                 inv.setItem(slot, stack)
                 NexoValue.Null
             }
 
             "give", "add_item" -> fn(name) { args, _ ->
                 for (a in args) {
-                    (a as? ItemWrapper)?.item?.let {
-                        inv.addItem(it.clone())
-                    }
+                    (a as? ItemWrapper)?.item?.let { inv.addItem(it.clone()) }
                 }
                 NexoValue.Null
             }
 
             "clear" -> fn("clear") { args, _ ->
-                val slot =
-                    args.firstOrNull()?.asDouble()?.toInt()
-                if (slot != null) inv.clear(slot)
-                else inv.clear()
+                val slot = args.firstOrNull()?.asDouble()?.toInt()
+                if (slot != null) inv.clear(slot) else inv.clear()
                 NexoValue.Null
             }
 
@@ -1253,20 +1008,12 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "is_op" -> NexoValue.Bool(sender.isOp)
 
             "send", "send_message" -> fn(name) { args, _ ->
-                args.firstOrNull()?.let {
-                    sender.sendMessage(
-                        colorize(it.asString())
-                    )
-                }
+                args.firstOrNull()?.let { sender.sendMessage(colorize(it.asString())) }
                 NexoValue.Null
             }
 
             "has_permission" -> fn("has_permission") { args, _ ->
-                NexoValue.Bool(
-                    sender.hasPermission(
-                        args.firstOrNull()?.asString() ?: ""
-                    )
-                )
+                NexoValue.Bool(sender.hasPermission(args.firstOrNull()?.asString() ?: ""))
             }
 
             else -> null
@@ -1289,49 +1036,20 @@ class ObjectBindings(private val plugin: JavaPlugin) {
     private fun hasPdc(pdc: PersistentDataContainer, key: String): Boolean =
         pdc.has(resolvePdcKey(key))
 
-    private fun writePdc(
-        pdc: PersistentDataContainer,
-        key: String,
-        value: NexoValue,
-    ) {
-        val nsKey = NamespacedKey(plugin, key.lowercase())
-
+    private fun writePdc(pdc: PersistentDataContainer, key: String, value: NexoValue) {
+        val nsKey = resolvePdcKey(key)
         when (value) {
-            is NexoValue.Bool ->
-                pdc.set(
-                    nsKey,
-                    PersistentDataType.BOOLEAN,
-                    value.value,
-                )
-
-            is NexoValue.Num ->
-                if (value.isInt()) {
-                    pdc.set(
-                        nsKey,
-                        PersistentDataType.INTEGER,
-                        value.asInt(),
-                    )
-                } else {
-                    pdc.set(
-                        nsKey,
-                        PersistentDataType.DOUBLE,
-                        value.value,
-                    )
-                }
-
-            else ->
-                pdc.set(
-                    nsKey,
-                    PersistentDataType.STRING,
-                    value.asString(),
-                )
+            is NexoValue.Bool -> pdc.set(nsKey, PersistentDataType.BOOLEAN, value.value)
+            is NexoValue.Num -> if (value.isInt()) {
+                pdc.set(nsKey, PersistentDataType.INTEGER, value.asInt())
+            } else {
+                pdc.set(nsKey, PersistentDataType.DOUBLE, value.value)
+            }
+            else -> pdc.set(nsKey, PersistentDataType.STRING, value.asString())
         }
     }
 
-    private fun removePdc(
-        pdc: PersistentDataContainer,
-        key: String,
-    ) {
-        pdc.remove(NamespacedKey(plugin, key.lowercase()))
+    private fun removePdc(pdc: PersistentDataContainer, key: String) {
+        pdc.remove(resolvePdcKey(key))
     }
 }
