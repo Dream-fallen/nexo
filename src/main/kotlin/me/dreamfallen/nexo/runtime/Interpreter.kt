@@ -28,7 +28,8 @@ class Interpreter(
              val lock = ReentrantLock()
              var refs = 0
          }
-        private val namedLocks = ConcurrentHashMap<String, ReentrantLock>()
+        private val namedLocks = ConcurrentHashMap<String, RefCountedLock>()
+
     }
 
     // Control-flow unwind signals
@@ -265,13 +266,12 @@ class Interpreter(
                     stmt.finallyBlock?.let { execute(it, env) }
                 }
             }
-
             is Stmt.WithContext -> {
                 val ctxVal = evaluate(stmt.contextExpr, env)
-                val lockName = (ctxval as? NexoValue.Str)?.value
+                val lockName = (ctxVal as? NexoValue.Str)?.value
                 if (lockName != null && lockName.startsWith("lock:")) {
                     val entry = namedLocks.compute(lockName) { _, existing ->
-                        (existing ?: RefCoutnedLock()).apply { refs++ }
+                        (existing ?: RefCountedLock()).apply { refs++ }
                     }!!
                     try {
                         entry.lock.withLock {
@@ -288,9 +288,10 @@ class Interpreter(
                     if (stmt.alias != null) {
                         scoped.define(stmt.alias.lexeme, ctxVal)
                     }
-                    execute(stmt.Body, scoped)
+                    execute(stmt.body, scoped)
                 }
             }
+
             
             is Stmt.Delay -> {
                 val ticks = parseTicks(evaluate(stmt.durationExpr, env), stmt.line)
