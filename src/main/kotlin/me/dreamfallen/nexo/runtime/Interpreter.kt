@@ -415,9 +415,10 @@ class Interpreter(
 
                             val method = stmt.methods.find { it.name.lexeme == name }
                                 ?: return null
+                            val selfInstance = this
                             val selfEnv = Environment(env).apply {
-                                define("self", this@BoundObject)
-                                define("this", this@BoundObject)
+                                define("self", selfInstance)
+                                define("this", selfInstance)
                             }
                             return createFunction(
                                 name,
