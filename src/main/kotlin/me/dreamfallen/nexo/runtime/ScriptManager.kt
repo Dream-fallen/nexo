@@ -37,9 +37,11 @@ class ScriptManager(
     fun loadAll(): Int {
         unloadAll()
         persistentStore.load()
-        persistentStore.startAutoSave()
+        val saveIntervalTicks = (plugin.config.getLong("runtime.persistent-autosave-seconds", 30L) * 20L).coerceAtLeast(20L)
+        persistentStore.startAutoSave(saveIntervalTicks)
 
         if (!scriptsFolder.exists()) return 0
+
         val files = scriptsFolder.walkTopDown()
             .filter { it.isFile && it.extension.equals("nx", ignoreCase = true) && !it.name.startsWith("-") }
             .sortedBy { it.path }
@@ -54,6 +56,7 @@ class ScriptManager(
     fun loadScript(file: File): Boolean {
         val scriptName = file.relativeTo(scriptsFolder).path.removeSuffix(".nx")
         unloadScript(scriptName)
+        val startTime = System.nanoTime()
 
         return try {
             val source = file.readText()
@@ -74,13 +77,20 @@ class ScriptManager(
             context.fireOnLoad()
 
             loadedScripts[scriptName] = LoadedScript(scriptName, file, mode, context, interpreter)
-            plugin.logger.info("Loaded script '$scriptName.nx' (${mode.name.lowercase()} mode).")
+            val elapsedMs = (System.nanoTime() - startTime) / 1_000_000.0
+            val timingSuffix = if (plugin.config.getBoolean("debug.log-timings", false)) {
+                " in ${"%.2f".format(elapsedMs)}ms"
+            } else ""
+            plugin.logger.info("Loaded script '$scriptName.nx' (${mode.name.lowercase()} mode)$timingSuffix.")
             true
         } catch (skip: ScriptSkipException) {
             plugin.logger.info("Skipped script '$scriptName.nx': ${skip.reason}")
             false
         } catch (e: Exception) {
             plugin.logger.severe("Failed to load script '$scriptName.nx': ${e.message}")
+            if (me.dreamfallen.nexo.lang.parser.ParseException.verbose) {
+                e.printStackTrace()
+            }
             false
         }
     }
@@ -96,6 +106,7 @@ class ScriptManager(
         }
         persistentStore.stopAndFlush()
     }
+
 
     fun getLoadedScripts(): Collection<LoadedScript> = loadedScripts.values
 
@@ -113,12 +124,15 @@ class ScriptManager(
         return when {
             firstCodeLine.startsWith("using py") -> SyntaxMode.PYTHON
             firstCodeLine.startsWith("using js") -> SyntaxMode.JAVASCRIPT
-            else -> throw IllegalArgumentException(
-                "Script '$scriptName.nx' must start with 'using py' or 'using js' on its first line."
-            )
+            else -> when (plugin.config.getString("scripts.default-mode", "none")?.lowercase()) {
+                "py", "python" -> SyntaxMode.PYTHON
+                "js", "javascript" -> SyntaxMode.JAVASCRIPT
+                else -> throw IllegalArgumentException(
+                    "Script '$scriptName.nx' must start with 'using py' or 'using js' on its first line."
+                )
+            }
         }
     }
-}
 
 /**
  * Tracks all Bukkit resources (listeners, tasks, commands, recipes, hooks) owned by a single .nx script
@@ -268,15 +282,15 @@ class JsonPersistentStore(
     private val dirty = AtomicBoolean(false)
     private var flushTaskId = -1
 
-    fun startAutoSave() {
+    fun startAutoSave(intervalTicks: Long = 600L) {
         if (flushTaskId != -1) return
-        // Flush dirty changes asynchronously every 30 seconds (600 ticks)
         flushTaskId = Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, Runnable {
             if (dirty.compareAndSet(true, false)) {
                 writeToDisk()
             }
-        }, 600L, 600L).taskId
+        }, intervalTicks, intervalTicks).taskId
     }
+
 
     fun stopAndFlush() {
         if (flushTaskId != -1) {
