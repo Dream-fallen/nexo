@@ -23,7 +23,8 @@ class ScriptManager(
 ) {
     private val loadedScripts = ConcurrentHashMap<String, LoadedScript>()
     private val sessionStores = ConcurrentHashMap<String, MutableMap<String, NexoValue>>()
-    private val persistentStore = JsonPersistentStore(File(plugin.dataFolder, "persistent_vars.yml"))
+    private val persistentStore = JsonPersistentStore(plugin, File(plugin.dataFolder, "persistent_vars.yml"))
+
 
     data class LoadedScript(
         val name: String,
@@ -36,6 +37,7 @@ class ScriptManager(
     fun loadAll(): Int {
         unloadAll()
         persistentStore.load()
+        persistentStore.startAutoSave()
 
         if (!scriptsFolder.exists()) return 0
         val files = scriptsFolder.walkTopDown()
@@ -92,7 +94,7 @@ class ScriptManager(
         for (name in loadedScripts.keys.toList()) {
             unloadScript(name)
         }
-        persistentStore.save()
+        persistentStore.stopAndFlush()
     }
 
     fun getLoadedScripts(): Collection<LoadedScript> = loadedScripts.values
