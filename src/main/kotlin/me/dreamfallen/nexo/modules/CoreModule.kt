@@ -214,6 +214,7 @@ class CoreModule(private val bindings: ObjectBindings) : BaseNexoModule("core") 
                     is NexoValue.ListVal -> target.elements.forEach { elem ->
                         (elem as? ObjectBindings.PlayerWrapper)?.player?.sendMessage(msg)
                     }
+                    else -> Unit
                 }
                 NexoValue.Null
             }
