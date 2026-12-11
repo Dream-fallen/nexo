@@ -244,7 +244,6 @@ companion object {
     "entity_despawn" to "org.bukkit.event.entity.EntityRemoveEvent"
     )
 
-
     @Suppress("DEPRECATION")
     private val EVENT_MAP: Map<String, List<Class<out Event>>> = mapOf<String, List<Class<out Event>>>(
         // Server & Commands
@@ -407,4 +406,5 @@ companion object {
         "time_skip" to listOf(TimeSkipEvent::class.java),
         "loot_generate" to listOf(LootGenerateEvent::class.java)
     )
+}
 }
