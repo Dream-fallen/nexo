@@ -138,7 +138,7 @@ jobs:
           (cd buildtools && java -jar BuildTools.jar --rev "${MC_VERSION}" --compile spigot)
           cp buildtools/spigot-*.jar server/server.jar
 
-      - name: Run headless server & verify Nexo loads
+      - name: Run headless server & verify Nexo executes scripts
         working-directory: server
         run: |
           echo "eula=true" > eula.txt
@@ -158,6 +158,42 @@ jobs:
           spawn-monsters=false
           EOF
 
+          # Create self-test scripts (Python mode + JS mode)
+          mkdir -p plugins/Nexo/scripts
+
+          cat << 'EOF' > plugins/Nexo/scripts/selftest_py.nx
+          using py
+
+          fn add(a, b):
+              return a + b
+
+          let nums = [1, 2, 3]
+          nums.append(4)
+          let total = add(10, 5)
+
+          config greeting = "ok"
+          persistent boot_count = 0
+          boot_count += 1
+
+          log("SELFTEST_PY_RUN total=" + total + " len=" + nums.length + " boots=" + boot_count)
+
+          @event("server_load")
+          fn on_load(e):
+              log("SELFTEST_PY_EVENT_PASS")
+          EOF
+
+          cat << 'EOF' > plugins/Nexo/scripts/selftest_js.nx
+          using js
+
+          function multiply(a, b) {
+              return a * b;
+          }
+
+          let w = world("world");
+          let res = multiply(6, 7);
+          log("SELFTEST_JS_PASS res=" + res + " world=" + w.name);
+          EOF
+
           touch server.log
           mkfifo console_in
           exec 3<>console_in
@@ -170,6 +206,8 @@ jobs:
             if grep -q "Done (" server.log; then
               echo "nexo info" >&3
               sleep 1
+              echo "nexo reload" >&3
+              sleep 1
               echo "stop" >&3
               break
             fi
@@ -179,5 +217,16 @@ jobs:
           wait $SERVER_PID || true
           cat server.log
 
-          grep -q "Nexo v.* enabled!" server.log
-          ! grep -E "Error occurred while enabling Nexo|Could not load 'plugins/" server.log
+          # 1. Verify plugin enabled and loaded the 2 test scripts
+          grep -q "Nexo v.* enabled! Loaded 2 script(s)" server.log
+
+          # 2. Verify Python script ran on startup (boots=1), fired server_load, and persisted state on reload (boots=2)
+          grep -q "SELFTEST_PY_RUN total=15 len=4 boots=1" server.log
+          grep -q "SELFTEST_PY_EVENT_PASS" server.log
+          grep -q "SELFTEST_PY_RUN total=15 len=4 boots=2" server.log
+
+          # 3. Verify JS script ran and accessed live Bukkit World object
+          grep -q "SELFTEST_JS_PASS res=42 world=world" server.log
+
+          # 4. Fail if any script errors or exceptions occurred
+          ! grep -E "Error occurred while enabling Nexo|Could not load 'plugins/|Failed to load script|Error handling event" server.log
