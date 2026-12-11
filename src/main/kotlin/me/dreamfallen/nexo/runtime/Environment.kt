@@ -34,16 +34,16 @@ class Environment(
                 val rootSession = findSessionStore()
                 val existing = rootSession?.get(name)
                 val resolved = existing ?: value.also { rootSession?.put(name, it) }
-                values[name] = Binding(resolved, isConst = false, kind = StorageKind.SESSION)
+                values[name] = Binding(resolved, isConst = false, storageKind = StorageKind.SESSION)
             }
             StorageKind.PERSISTENT -> {
                 val store = findPersistentStore()
                 val existing = store?.get(name)
                 val resolved = existing ?: value.also { store?.set(name, it) }
-                values[name] = Binding(resolved, isConst = false, kind = StorageKind.PERSISTENT)
+                values[name] = Binding(resolved, isConst = false, storageKind = StorageKind.PERSISTENT)
             }
             StorageKind.LOCAL -> {
-                values[name] = Binding(value, isConst = isConst, kind = StorageKind.LOCAL)
+                values[name] = Binding(value, isConst = isConst, storageKind = StorageKind.LOCAL)
             }
         }
     }
