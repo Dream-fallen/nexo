@@ -171,7 +171,8 @@ jobs:
           nums.append(4)
           let total = add(10, 5)
 
-          config greeting = "ok"
+          config:
+            greeting = "ok"
           persistent boot_count = 0
           boot_count += 1
 
