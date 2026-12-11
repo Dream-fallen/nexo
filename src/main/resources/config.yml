@@ -1,0 +1,39 @@
+# ╔════════════════════════════════════════════════════════════════════════╗
+# ║                                                                        ║
+# ║                                                       __   _           ║
+# ║                                                      / _| (_)          ║
+# ║   _ __    ___ __  __  ___      ___    ___    _ __   | |_   _    __ _   ║
+# ║  | '_ \  / _ \\ \/ / / _ \    / __|  / _ \  | '_ \  |  _| | |  / _` |  ║
+# ║  | | | ||  __/ >  < | (_) |  | (__  | (_) | | | | | | |   | | | (_| |  ║
+# ║  |_| |_| \___|/_/\_\ \___/    \___|  \___/  |_| |_| |_|   |_|  \__, |  ║
+# ║                                                                 __/ |  ║
+# ║                                                                |___/   ║
+# ║                                                                        ║
+# ╚════════════════════════════════════════════════════════════════════════╝
+
+scripts:
+  # Generate '-example.nx' on first startup if the scripts folder is empty
+  create-example: true
+
+  # Optional: If a script omits 'using py' or 'using js' on line 1, fall back to
+  # this mode ("py", "js", or "none" to require an explicit header)
+  default-mode: "none"
+
+runtime:
+  # Maximum iterations per loop before throwing a safety exception (prevents infinite loops)
+  max-loop-iterations: 100000
+
+  # How often (in seconds) dirty persistent variables flush asynchronously to persistent_vars.yml
+  persistent-autosave-seconds: 30
+
+messages:
+  prefix: "&b[Nexo] &r"
+  no-permission: "&cYou do not have permission to do that."
+  reload-success: "&aReloaded {count} active script(s) in {time}ms."
+
+debug:
+  # Include token types, literal values, and full Java stack traces in script errors
+  verbose-exceptions: false
+
+  # Log script load times and module resolution details to console
+  log-timings: false
