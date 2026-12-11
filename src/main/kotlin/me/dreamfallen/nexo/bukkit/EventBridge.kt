@@ -232,15 +232,18 @@ private fun resolveEventClasses(name: String, line: Int): List<Class<out Event>>
 
 companion object {
     private val PAPER_EVENT_NAMES: Map<String, String> = mapOf(
-        "player_jump" to "com.destroystokyo.paper.event.player.PlayerJumpEvent",
-        "player_stop_using_item" to "io.papermc.paper.event.player.PlayerStopUsingItemEvent",
-        "player_item_cooldown" to "io.papermc.paper.event.player.PlayerItemCooldownEvent",
-        "player_recipe_book_click" to "com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent",
-        "witch_consume_potion" to "com.destroystokyo.paper.event.entity.WitchConsumePotionEvent",
-        "witch_throw_potion" to "com.destroystokyo.paper.event.entity.WitchThrowPotionEvent",
-        "warden_anger_change" to "io.papermc.paper.event.entity.WardenAngerChangeEvent",
-        "structure_locate" to "io.papermc.paper.event.world.AsyncStructureLocateEvent"
+    "player_jump" to "com.destroystokyo.paper.event.player.PlayerJumpEvent",
+    "player_stop_using_item" to "io.papermc.paper.event.player.PlayerStopUsingItemEvent",
+    "player_item_cooldown" to "io.papermc.paper.event.player.PlayerItemCooldownEvent",
+    "player_recipe_book_click" to "com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent",
+    "witch_consume_potion" to "com.destroystokyo.paper.event.entity.WitchConsumePotionEvent",
+    "witch_throw_potion" to "com.destroystokyo.paper.event.entity.WitchThrowPotionEvent",
+    "warden_anger_change" to "io.papermc.paper.event.entity.WardenAngerChangeEvent",
+    "structure_locate" to "io.papermc.paper.event.world.AsyncStructureLocateEvent",
+    "player_open_sign" to "io.papermc.paper.event.player.PlayerOpenSignEvent",
+    "entity_despawn" to "org.bukkit.event.entity.EntityRemoveEvent"
     )
+
 
     @Suppress("DEPRECATION")
     private val EVENT_MAP: Map<String, List<Class<out Event>>> = mapOf<String, List<Class<out Event>>>(
@@ -306,7 +309,6 @@ companion object {
         "player_advancement" to listOf(PlayerAdvancementDoneEvent::class.java),
         "player_book_edit" to listOf(PlayerEditBookEvent::class.java),
         "sign_change" to listOf(SignChangeEvent::class.java),
-        "player_open_sign" to listOf(PlayerOpenSignEvent::class.java),
         "player_bed_enter" to listOf(PlayerBedEnterEvent::class.java),
         "player_bed_leave" to listOf(PlayerBedLeaveEvent::class.java),
         "player_portal" to listOf(PlayerPortalEvent::class.java),
@@ -347,7 +349,6 @@ companion object {
         // Entities & Vehicles
         "entity_spawn" to listOf(EntitySpawnEvent::class.java),
         "spawner_spawn" to listOf(SpawnerSpawnEvent::class.java),
-        "entity_despawn" to listOf(EntityRemoveEvent::class.java),
         "entity_target" to listOf(EntityTargetEvent::class.java),
         "entity_tame" to listOf(EntityTameEvent::class.java),
         "entity_breed" to listOf(EntityBreedEvent::class.java),
