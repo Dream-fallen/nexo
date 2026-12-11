@@ -265,7 +265,7 @@ class ObjectBindings(private val plugin: JavaPlugin) {
             "is_valid" -> NexoValue.Bool(entity.isValid)
             "is_on_ground" -> NexoValue.Bool(entity.isOnGround)
             "is_in_water" -> NexoValue.Bool(entity.isInWater)
-            "is_in_lava" -> NexoValue.Bool(entity.isInLava)
+            "is_in_lava" -> NexoValue.Bool(entity.location.block.type == Material.LAVA)
             "is_glowing" -> NexoValue.Bool(entity.isGlowing)
             "is_invisible" -> NexoValue.Bool(entity.isInvisible)
             "is_invulnerable" -> NexoValue.Bool(entity.isInvulnerable)
