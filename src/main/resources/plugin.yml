@@ -2,8 +2,8 @@
 name: Nexo
 version: '${version}'
 main: me.dreamfallen.nexo.NexoPlugin
-api-version: '1.20'
-folia-supported: true
+api-version: '1.20.6'
+load: STARTUP
 authors: [ Dream-fallen ]
 website: https://github.com
 description: Modern Python & JavaScript scripting engine for Spigot & Paper servers.
@@ -18,8 +18,22 @@ commands:
     aliases: [ nx ]
     usage: /<command> <reload|list|info>
     permission: nexo.admin
+    permission-message: "&cYou do not have permission to use /nexo."
 
 permissions:
   nexo.admin:
     description: Grants access to all Nexo administrative commands
+    default: op
+    children:
+      nexo.reload: true
+      nexo.list: true
+      nexo.info: true
+  nexo.reload:
+    description: Allows reloading .nx scripts and config
+    default: op
+  nexo.list:
+    description: Allows listing active .nx scripts
+    default: op
+  nexo.info:
+    description: Allows viewing Nexo engine version and status
     default: op
