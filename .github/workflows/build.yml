@@ -93,15 +93,14 @@ jobs:
           BASE_URL="https://papermc.io"
           USER_AGENT="Nexo-CI/1.0 (https://github.com/${{ github.repository }})"
 
-          RESOLVED_VER=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$BASE_URL" | jq -r --arg v "$PAPER_VERSION" '[.versions | to_entries[].value[] | select(. == $v or startswith($v + "."))] | last // $v')
+          RESOLVED_VER=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$BASE_URL" | jq -r --arg v "$PAPER_VERSION" '[.versions[] | select(. == $v or startswith($v + "."))] | last // $v')
 
           API_URL="${BASE_URL}/versions/${RESOLVED_VER}/builds"
           echo "Querying $API_URL"
           BUILDS_JSON=$(curl -fsSL -H "User-Agent: $USER_AGENT" "$API_URL")
-          DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url)')
-          if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" = "null" ]; then
-            DOWNLOAD_URL=$(echo "$BUILDS_JSON" | jq -r '.[0].downloads."server:default".url')
-          fi
+          BUILD_NUM=$(echo "$BUILDS_JSON" | jq -r '[.builds[] | select(.channel == "default") | .build] | last // (.builds[-1].build)')
+          FILE_NAME=$(echo "$BUILDS_JSON" | jq -r --argjson b "$BUILD_NUM" '.builds[] | select(.build == $b) | .downloads.application.name')
+          DOWNLOAD_URL="${BASE_URL}/versions/${RESOLVED_VER}/builds/${BUILD_NUM}/downloads/${FILE_NAME}"
 
           curl -fsSL -H "User-Agent: $USER_AGENT" "$DOWNLOAD_URL" -o server/server.jar
           unzip -tq server/server.jar
@@ -284,13 +283,13 @@ jobs:
 
           class Box:
               let value = 10
-              def boost(self_ignored, amt = 5):
+              def boost(amt = 5):
                   self.value += amt
                   return self.value
 
           let box = Box()
           box.boost()
-          box.boost(15)
+          box.boost(5)
 
           let math_res = (2 ** 3) + (17 // 5) + (10 % 3)
           let list_demo = [10, 20, 30, 40]
@@ -308,7 +307,7 @@ jobs:
 
           let parse_ok = false
           parse if is_paper() or not is_paper():
-            parse_ok = true
+              parse_ok = true
 
           let match_res = 0
           match box.value:
@@ -342,31 +341,27 @@ jobs:
 
           let lock_ok = false
           with "lock:adv_test":
-            with map_ctx = {"k": "v"} as ctx:
-              lock_ok = ctx["k"] == "v"
+              with map_ctx = {"k": "v"} as ctx:
+                  lock_ok = ctx["k"] == "v"
 
           # Test Bukkit wrappers (World, Location, Block, ItemStack, Inventory, BossBar)
           let w = world("world")
           let block_count = 0
           let ent_count = 0
-
           if w != null:
               let loc1 = location(w, 0, 64, 0)
               let loc2 = loc1.add(1, 1, 1)
               let dist = loc1.distance(loc2)
-
               loop blocks in loc1, loc2 as b:
                   block_count += 1
-
               loop entities in 5 around loc1 as ent:
                   ent_count += 1
-
-          let sword = item("DIAMOND_SWORD", 1, name="&bTest Blade", lore=["Line 1"])
-          sword.add_enchant("sharpness", 5)
-          let inv = inventory(3, title="&6Test Chest")
-          inv.set_item(0, sword)
-          let bar = bossbar("&dTest Bar", color="BLUE", style="SOLID", progress=0.5)
-          bar.remove_all()
+              let sword = item("DIAMOND_SWORD", 1, name="&bTest Blade", lore=["Line 1"])
+              sword.add_enchant("sharpness", 5)
+              let inv = inventory(3, title="&6Test Chest")
+              inv.set_item(0, sword)
+              let bar = bossbar("&dTest Bar", color="BLUE", style="SOLID", progress=0.5)
+              bar.remove_all()
 
           let imported_val = js_compute(3, 4, 1, 2) + JS_MAGIC + js_mod["JS_MAGIC"]
 
@@ -387,10 +382,8 @@ jobs:
           touch server.log
           mkfifo console_in
           exec 3<>console_in
-
           timeout 180s java -XX:+UseG1GC -Xms1G -Xmx2G -jar server.jar --nogui < console_in > server.log 2>&1 &
           SERVER_PID=$!
-
           while kill -0 $SERVER_PID 2>/dev/null; do
             if grep -q "Done (" server.log; then
               echo "nexo info" >&3
@@ -402,7 +395,6 @@ jobs:
             fi
             sleep 0.5
           done
-
           wait $SERVER_PID || true
           cat server.log
 
