@@ -10,6 +10,7 @@ import me.dreamfallen.nexo.runtime.Environment
 import me.dreamfallen.nexo.runtime.Interpreter
 import me.dreamfallen.nexo.runtime.NexoValue
 import me.dreamfallen.nexo.runtime.ScriptManager
+import me.dreamfallen.nexo.lang.ast.Stmt
 import org.bukkit.ChatColor
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
