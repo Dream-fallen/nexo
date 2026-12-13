@@ -1,5 +1,6 @@
 // Main JavaPlugin entry point and /nexo command
 package me.dreamfallen.nexo
+
 import me.dreamfallen.nexo.bukkit.EventBridge
 import me.dreamfallen.nexo.bukkit.ObjectBindings
 import me.dreamfallen.nexo.lang.ast.Expr
@@ -183,9 +184,8 @@ class NexoPlugin : JavaPlugin() {
             )
         }
     }
-}
 
-private fun bindScriptCommand(
+    private fun bindScriptCommand(
         decl: Stmt.CommandDecl,
         interpreter: Interpreter,
         parentEnv: Environment,
@@ -206,14 +206,16 @@ private fun bindScriptCommand(
         val bukkitCmd = object : Command(decl.name, description, usage, emptyList()) {
             override fun execute(sender: CommandSender, commandLabel: String, args: Array<out String>): Boolean {
                 if (permission != null && !sender.hasPermission(permission)) {
-                    sender.sendMessage(msg("no-permission", "&cYou don't have permission to use this command."))
+                    sender.sendMessage(
+                        this@NexoPlugin.msg("no-permission", "&cYou don't have permission to use this command.")
+                    )
                     return true
                 }
                 val cmdEnv = Environment(parentEnv)
                 val ctxMap = NexoValue.MapVal(
                     linkedMapOf(
-                        "sender" to objectBindings.wrap(sender),
-                        "player" to (sender as? Player)?.let { objectBindings.wrap(it) } ?: NexoValue.Null,
+                        "sender" to this@NexoPlugin.objectBindings.wrap(sender),
+                        "player" to (sender as? Player)?.let { this@NexoPlugin.objectBindings.wrap(it) } ?: NexoValue.Null,
                         "args" to NexoValue.ListVal(args.map { NexoValue.Str(it) }.toMutableList()),
                         "label" to NexoValue.Str(commandLabel)
                     )
@@ -226,7 +228,9 @@ private fun bindScriptCommand(
                     true
                 } catch (ex: Exception) {
                     sender.sendMessage("${ChatColor.RED}[Nexo] Command error: ${ex.message}")
-                    logger.warning("[Nexo:${context.scriptName}] Error in command '/${decl.name}': ${ex.message}")
+                    this@NexoPlugin.logger.warning(
+                        "[Nexo:${context.scriptName}] Error in command '/${decl.name}': ${ex.message}"
+                    )
                     true
                 }
             }
@@ -243,3 +247,4 @@ private fun bindScriptCommand(
             known.entries.removeIf { it.value === bukkitCmd }
         }
     }
+}
