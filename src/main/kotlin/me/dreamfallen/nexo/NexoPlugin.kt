@@ -60,7 +60,12 @@ class NexoPlugin : JavaPlugin() {
             val rootEnv = Environment(
                 parent = null,
                 sessionStore = context.sessionStore,
-                persistentStore = context.persistentStore
+                persistentStore = context.persistentStore,
+                onRootMutation = { name, value ->
+                    if (context.exports.containsKey(name)) {
+                        context.exports[name] = value
+                    }
+                }
             )
 
             val coreExports = LinkedHashMap<String, NexoValue>()
