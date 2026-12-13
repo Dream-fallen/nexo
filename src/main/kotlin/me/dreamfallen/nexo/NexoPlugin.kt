@@ -194,16 +194,16 @@ private fun bindScriptCommand(
         val cmdMapField = Bukkit.getServer().javaClass.getDeclaredField("commandMap").apply {
             isAccessible = true
         }
-        val commandMap = cmdMapField.get(Bukkit.getServer()) as org.bukkit.command.CommandMap
+        val commandMap = cmdMapField.get(Bukkit.getServer()) as CommandMap
 
-        val permission = (decl.options["permission"] as? me.dreamfallen.nexo.lang.ast.Expr.Literal)
+        val permission = (decl.options["permission"] as? Expr.Literal)
             ?.value?.asString()
-        val description = (decl.options["description"] as? me.dreamfallen.nexo.lang.ast.Expr.Literal)
+        val description = (decl.options["description"] as? Expr.Literal)
             ?.value?.asString() ?: "Nexo scripted command"
-        val usage = (decl.options["usage"] as? me.dreamfallen.nexo.lang.ast.Expr.Literal)
+        val usage = (decl.options["usage"] as? Expr.Literal)
             ?.value?.asString() ?: "/${decl.name}"
 
-        val bukkitCmd = object : org.bukkit.command.Command(decl.name, description, usage, emptyList()) {
+        val bukkitCmd = object : Command(decl.name, description, usage, emptyList()) {
             override fun execute(sender: CommandSender, commandLabel: String, args: Array<out String>): Boolean {
                 if (permission != null && !sender.hasPermission(permission)) {
                     sender.sendMessage(msg("no-permission", "&cYou don't have permission to use this command."))
@@ -213,7 +213,7 @@ private fun bindScriptCommand(
                 val ctxMap = NexoValue.MapVal(
                     linkedMapOf(
                         "sender" to objectBindings.wrap(sender),
-                        "player" to (sender as? org.bukkit.entity.Player)?.let { objectBindings.wrap(it) } ?: NexoValue.Null,
+                        "player" to (sender as? Player)?.let { objectBindings.wrap(it) } ?: NexoValue.Null,
                         "args" to NexoValue.ListVal(args.map { NexoValue.Str(it) }.toMutableList()),
                         "label" to NexoValue.Str(commandLabel)
                     )
@@ -232,14 +232,14 @@ private fun bindScriptCommand(
             }
         }
 
-        commandMap.register(name.lowercase(), bukkitCmd)
+        commandMap.register(this.name.lowercase(), bukkitCmd)
 
         return {
             bukkitCmd.unregister(commandMap)
-            val knownCommandsField = org.bukkit.command.SimpleCommandMap::class.java
+            val knownCommandsField = SimpleCommandMap::class.java
                 .getDeclaredField("knownCommands").apply { isAccessible = true }
             @Suppress("UNCHECKED_CAST")
-            val known = knownCommandsField.get(commandMap) as MutableMap<String, org.bukkit.command.Command>
+            val known = knownCommandsField.get(commandMap) as MutableMap<String, Command>
             known.entries.removeIf { it.value === bukkitCmd }
         }
     }
