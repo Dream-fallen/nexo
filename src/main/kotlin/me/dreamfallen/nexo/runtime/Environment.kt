@@ -79,11 +79,11 @@ class Environment(
             }
             return
         }
-        if (parent != null) {
+        if (parent != null && parent.exists(name)) {
             parent.assign(name, value)
             return
         }
-        // Python-style implicit local declaration if not found in any enclosing scope
+        // Python-style implicit local declaration in the current scope if not found anywhere above
         define(name, value)
     }
 
