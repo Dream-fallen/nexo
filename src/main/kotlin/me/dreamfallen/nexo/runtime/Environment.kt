@@ -11,7 +11,8 @@ package me.dreamfallen.nexo.runtime
 class Environment(
     val parent: Environment? = null,
     private val sessionStore: MutableMap<String, NexoValue>? = null,
-    private val persistentStore: PersistentBackingStore? = null
+    private val persistentStore: PersistentBackingStore? = null,
+    private val onRootMutation: ((String, NexoValue) -> Unit)? = null
 ) {
     private data class Binding(
         var value: NexoValue,
@@ -72,6 +73,9 @@ class Environment(
                 StorageKind.SESSION -> findSessionStore()?.put(name, value)
                 StorageKind.PERSISTENT -> findPersistentStore()?.set(name, value)
                 StorageKind.LOCAL -> Unit
+            }
+            if (parent == null) {
+                onRootMutation?.invoke(name, value)
             }
             return
         }
