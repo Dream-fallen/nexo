@@ -198,9 +198,32 @@ private fun parsePriority(
     interpreter: Interpreter,
     env: Environment
 ): EventPriority {
-    val raw = expr?.let {
-        interpreter.evaluate(it, env).asString().uppercase()
-    } ?: "NORMAL"
+    val evaluated = expr?.let { interpreter.evaluate(it, env) } ?: return EventPriority.NORMAL
+
+    if (evaluated is NexoValue.Num) {
+        return when (evaluated.asInt()) {
+            1 -> EventPriority.HIGHEST
+            2 -> EventPriority.HIGH
+            3 -> EventPriority.NORMAL
+            4 -> EventPriority.LOW
+            5 -> EventPriority.LOWEST
+            else -> if (evaluated.value < 1.0) EventPriority.HIGHEST else EventPriority.LOWEST
+        }
+    }
+
+    val raw = evaluated.asString().trim().uppercase()
+    if (raw.isEmpty()) return EventPriority.NORMAL
+
+    raw.toIntOrNull()?.let { num ->
+        return when (num) {
+            1 -> EventPriority.HIGHEST
+            2 -> EventPriority.HIGH
+            3 -> EventPriority.NORMAL
+            4 -> EventPriority.LOW
+            5 -> EventPriority.LOWEST
+            else -> if (num < 1) EventPriority.HIGHEST else EventPriority.LOWEST
+        }
+    }
 
     return runCatching {
         EventPriority.valueOf(raw)
