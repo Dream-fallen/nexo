@@ -56,6 +56,9 @@ class NexoPlugin : JavaPlugin() {
             context.eventBinder = { decl, interp, env -> eventBridge.bind(decl, interp, env) }
             context.moduleLoader = { reqStmt, env -> moduleRegistry.installInto(reqStmt, context, env) }
             context.onCleanup { moduleRegistry.clearContext(context) }
+            context.commandBinder = { decl, interp, env ->
+                bindScriptCommand(decl, interp, env, context)
+            }
 
             val rootEnv = Environment(
                 parent = null,
@@ -175,3 +178,62 @@ class NexoPlugin : JavaPlugin() {
         }
     }
 }
+
+private fun bindScriptCommand(
+        decl: Stmt.CommandDecl,
+        interpreter: Interpreter,
+        parentEnv: Environment,
+        context: ScriptContext
+    ): () -> Unit {
+        val cmdMapField = Bukkit.getServer().javaClass.getDeclaredField("commandMap").apply {
+            isAccessible = true
+        }
+        val commandMap = cmdMapField.get(Bukkit.getServer()) as org.bukkit.command.CommandMap
+
+        val permission = (decl.options["permission"] as? me.dreamfallen.nexo.lang.ast.Expr.Literal)
+            ?.value?.asString()
+        val description = (decl.options["description"] as? me.dreamfallen.nexo.lang.ast.Expr.Literal)
+            ?.value?.asString() ?: "Nexo scripted command"
+        val usage = (decl.options["usage"] as? me.dreamfallen.nexo.lang.ast.Expr.Literal)
+            ?.value?.asString() ?: "/${decl.name}"
+
+        val bukkitCmd = object : org.bukkit.command.Command(decl.name, description, usage, emptyList()) {
+            override fun execute(sender: CommandSender, commandLabel: String, args: Array<out String>): Boolean {
+                if (permission != null && !sender.hasPermission(permission)) {
+                    sender.sendMessage(msg("no-permission", "&cYou don't have permission to use this command."))
+                    return true
+                }
+                val cmdEnv = Environment(parentEnv)
+                val ctxMap = NexoValue.MapVal(
+                    linkedMapOf(
+                        "sender" to objectBindings.wrap(sender),
+                        "player" to (sender as? org.bukkit.entity.Player)?.let { objectBindings.wrap(it) } ?: NexoValue.Null,
+                        "args" to NexoValue.ListVal(args.map { NexoValue.Str(it) }.toMutableList()),
+                        "label" to NexoValue.Str(commandLabel)
+                    )
+                )
+                val paramName = decl.ctxParam?.lexeme ?: "ctx"
+                cmdEnv.define(paramName, ctxMap)
+
+                return try {
+                    interpreter.executeBlock(decl.body, cmdEnv)
+                    true
+                } catch (ex: Exception) {
+                    sender.sendMessage("${ChatColor.RED}[Nexo] Command error: ${ex.message}")
+                    logger.warning("[Nexo:${context.scriptName}] Error in command '/${decl.name}': ${ex.message}")
+                    true
+                }
+            }
+        }
+
+        commandMap.register(name.lowercase(), bukkitCmd)
+
+        return {
+            bukkitCmd.unregister(commandMap)
+            val knownCommandsField = org.bukkit.command.SimpleCommandMap::class.java
+                .getDeclaredField("knownCommands").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val known = knownCommandsField.get(commandMap) as MutableMap<String, org.bukkit.command.Command>
+            known.entries.removeIf { it.value === bukkitCmd }
+        }
+    }
