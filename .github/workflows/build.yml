@@ -340,9 +340,10 @@ jobs:
           finally:
               loop_sum += 1
 
+          let lock_ok = false
           with "lock:adv_test":
-              with map_ctx = {"k": "v"} as ctx:
-                  let lock_ok = ctx["k"] == "v"
+            with map_ctx = {"k": "v"} as ctx:
+              lock_ok = ctx["k"] == "v"
 
           # Test Bukkit wrappers (World, Location, Block, ItemStack, Inventory, BossBar)
           let w = world("world")
