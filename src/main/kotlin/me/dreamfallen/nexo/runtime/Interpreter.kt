@@ -26,10 +26,10 @@ class Interpreter(
          private val DURATION_REGEX = Regex(
         """^(\d+(?:\.\d+)?)\s*(t|tick|ticks|ms|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours)?$"""
          )
-         private class RefCountedLock {
-             val lock = ReentrantLock()
-             var refs = 0
-         }
+        private class RefCountedLock {
+            val lock = ReentrantLock()
+            val refs = java.util.concurrent.atomic.AtomicInteger(0)
+        }
         private val namedLocks = ConcurrentHashMap<String, RefCountedLock>()
 
     }
@@ -272,17 +272,15 @@ class Interpreter(
                 val ctxVal = evaluate(stmt.contextExpr, env)
                 val lockName = (ctxVal as? NexoValue.Str)?.value
                 if (lockName != null && lockName.startsWith("lock:")) {
-                    val entry = namedLocks.compute(lockName) { _, existing ->
-                        (existing ?: RefCountedLock()).apply { refs++ }
-                    }!!
+                    val entry = namedLocks.computeIfAbsent(lockName) { RefCountedLock() }
+                    entry.refs.incrementAndGet()
                     try {
                         entry.lock.withLock {
                             execute(stmt.body, env)
                         }
                     } finally {
-                        namedLocks.computeIfPresent(lockName) { _, existing ->
-                            existing.refs--
-                            if (existing.refs <= 0) null else existing
+                        if (entry.refs.decrementAndGet() <= 0) {
+                            namedLocks.remove(lockName, entry)
                         }
                     }
                 } else {
@@ -895,6 +893,15 @@ class Interpreter(
                 throw NexoRuntimeException(e.message ?: "Runtime error", line)
             }
             throw e
+        }
+    }
+
+    fun requireMainThread(action: String, line: Int = -1) {
+        if (!Bukkit.isPrimaryThread()) {
+            throw NexoRuntimeException(
+                "Cannot perform '$action' off the main server thread (wrap in a 'sync' block first).",
+                line
+            )
         }
     }
 
