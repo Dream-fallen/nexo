@@ -306,8 +306,9 @@ jobs:
               else:
                   branch_ok = false
 
+          let parse_ok = false
           parse if is_paper() or not is_paper():
-              let parse_ok = true
+            parse_ok = true
 
           let match_res = 0
           match box.value:
