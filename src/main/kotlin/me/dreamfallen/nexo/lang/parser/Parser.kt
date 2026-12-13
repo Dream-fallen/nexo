@@ -9,6 +9,9 @@ import me.dreamfallen.nexo.lang.lexer.TokenType
 import me.dreamfallen.nexo.lang.lexer.TokenType.*
 import me.dreamfallen.nexo.runtime.Environment.StorageKind
 import me.dreamfallen.nexo.runtime.NexoValue
+import me.dreamfallen.nexo.lang.lexer.JsLexer
+import me.dreamfallen.nexo.lang.lexer.PythonLexer
+
 
 class Parser(
     private val tokens: List<Token>,
@@ -236,11 +239,6 @@ class Parser(
         } while (match(COMMA))
         consumeStatementEnd()
         return Stmt.ImportScript(pathToken.lexeme.trim('"'), symbols, null, line)
-    }
-
-    private fun configBlock(line: Int): Stmt {
-        val stmts = parseBlockStatements()
-        return Stmt.Block(stmts, line)
     }
 
     private fun varDeclaration(kind: StorageKind, isConst: Boolean, isExported: Boolean): Stmt {
