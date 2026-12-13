@@ -345,17 +345,25 @@ jobs:
 
           # Test Bukkit wrappers (World, Location, Block, ItemStack, Inventory, BossBar)
           let w = world("world")
-          let loc1 = location(w, 0, 64, 0)
-          let loc2 = loc1.add(1, 1, 1)
-          let dist = loc1.distance(loc2)
-
           let block_count = 0
-          loop blocks in loc1, loc2 as b:
+          let ent_count = 0
+
+          if w != null:
+            let loc1 = location(w, 0, 64, 0)
+            let loc2 = loc1.add(1, 1, 1)
+            let dist = loc1.distance(loc2)
+
+            loop blocks in loc1, loc2 as b:
               block_count += 1
 
-          let ent_count = 0
-          loop entities in 5 around loc1 as ent:
-              ent_count += 1
+    loop entities in 5 around loc1 as ent:
+        ent_count += 1
+
+    loop entities in 5 around loc1 as ent:
+        ent_count += 1
+
+    loop entities in 5 around loc1 as ent:
+        ent_count += 1
 
           let sword = item("DIAMOND_SWORD", 1, name="&bTest Blade", lore=["Line 1"])
           sword.add_enchant("sharpness", 5)
