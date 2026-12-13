@@ -689,13 +689,13 @@ class Parser(
         }
         return statements
     }
-
+    
     private fun parseCallArguments(): List<Expr.CallArg> {
         val args = mutableListOf<Expr.CallArg>()
         if (!check(RIGHT_PAREN)) {
             do {
                 if (check(RIGHT_PAREN)) break // trailing comma support
-                if (check(IDENTIFIER) && checkNext(EQUAL)) {
+                if ((check(IDENTIFIER) || check(PRIORITY)) && checkNext(EQUAL)) {
                     val argName = advance().lexeme
                     advance() // consume '='
                     args.add(Expr.CallArg(argName, expression()))
