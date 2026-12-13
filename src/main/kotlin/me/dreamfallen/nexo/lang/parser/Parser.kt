@@ -624,6 +624,7 @@ class Parser(
             match(BOOLEAN) -> Expr.Literal(NexoValue.Bool(previous().literal as Boolean), token.line)
             match(NUMBER) -> Expr.Literal(NexoValue.Num(previous().literal as Double), token.line)
             match(STRING) -> Expr.Literal(NexoValue.Str(previous().literal as String), token.line)
+            match(FSTRING) -> parseInterpolatedFString(previous().literal as String, token.line)
             match(NULL) -> Expr.Literal(NexoValue.Null, token.line)
             // JS Arrow Function: () => { ... } or (a, b) => expr
             check(LEFT_PAREN) && isArrowFunctionAhead() -> parseArrowFunction(isAsync = false)
@@ -792,6 +793,67 @@ class Parser(
         return Expr.MapLiteral(entries, line)
     }
 
+    private fun parseInterpolatedFString(raw: String, line: Int): Expr {
+        val parts = mutableListOf<Expr>()
+        val literalBuf = StringBuilder()
+        var i = 0
+
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (ch == '{') {
+                if (i + 1 < raw.length && raw[i + 1] == '{') {
+                    literalBuf.append('{')
+                    i += 2
+                    continue
+                }
+                if (literalBuf.isNotEmpty()) {
+                    parts.add(Expr.Literal(NexoValue.Str(literalBuf.toString()), line))
+                    literalBuf.clear()
+                }
+                val closeIdx = findMatchingBrace(raw, i)
+                if (closeIdx == -1) {
+                    throw ParseException("Unterminated '{' in f-string.", Token(FSTRING, raw, raw, line, 1))
+                }
+                val exprSrc = raw.substring(i + 1, closeIdx)
+                val subTokens = when (mode) {
+                    SyntaxMode.PYTHON -> PythonLexer(exprSrc).tokenize()
+                    SyntaxMode.JAVASCRIPT -> JsLexer(exprSrc).tokenize()
+                }
+                val subStmts = Parser(subTokens, mode).parse()
+                val exprStmt = subStmts.firstOrNull() as? Stmt.Expression
+                    ?: throw ParseException("Expected expression inside f-string {...}.", Token(FSTRING, exprSrc, exprSrc, line, 1))
+                parts.add(exprStmt.expr)
+                i = closeIdx + 1
+            } else if (ch == '}' && i + 1 < raw.length && raw[i + 1] == '}') {
+                literalBuf.append('}')
+                i += 2
+            } else {
+                literalBuf.append(ch)
+                i++
+            }
+        }
+
+        if (literalBuf.isNotEmpty()) {
+            parts.add(Expr.Literal(NexoValue.Str(literalBuf.toString()), line))
+        }
+
+        return Expr.InterpolatedString(parts, line)
+    }
+
+    private fun findMatchingBrace(src: String, openIndex: Int): Int {
+        var depth = 0
+        for (idx in openIndex until src.length) {
+            when (src[idx]) {
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) return idx
+                }
+            }
+        }
+        return -1
+    }
+
     private fun extractFirstString(args: List<Expr.CallArg>, decorator: Token): String {
         val lit = args.firstOrNull()?.value as? Expr.Literal
             ?: throw error(decorator, "@${decorator.lexeme} expects a string literal as its first argument.")
@@ -818,6 +880,43 @@ class Parser(
         extractOptionsMap(args, 0).mapValues { (_, v) ->
             (v as? Expr.Literal)?.value?.asString() ?: v.toString()
         }
+
+    private fun configBlock(line: Int): Stmt {
+        val entries = mutableListOf<Stmt>()
+        if (mode == SyntaxMode.PYTHON) {
+            consume(COLON, "Expected ':' after config block.")
+            consume(NEWLINE, "Expected newline after ':'.")
+            consume(INDENT, "Expected indented config entries.")
+            while (!isAtEnd() && !check(DEDENT)) {
+                skipTrivia()
+                if (check(DEDENT) || isAtEnd()) break
+                entries.add(parseConfigEntry())
+                skipTrivia()
+            }
+            consume(DEDENT, "Expected dedent after config block.")
+        } else {
+            consume(LEFT_BRACE, "Expected '{' after config block.")
+            while (!isAtEnd() && !check(RIGHT_BRACE)) {
+                skipTrivia()
+                if (check(RIGHT_BRACE) || isAtEnd()) break
+                entries.add(parseConfigEntry())
+                skipTrivia()
+            }
+            consume(RIGHT_BRACE, "Expected '}' after config block.")
+        }
+        return Stmt.Block(entries, line)
+    }
+
+    private fun parseConfigEntry(): Stmt.ConfigEntry {
+        val keyToken = consumeStringOrIdent("Expected config key.")
+        val key = if (keyToken.type == STRING) keyToken.literal as String else keyToken.lexeme
+        if (!match(EQUAL, COLON)) {
+            throw error(peek(), "Expected '=' or ':' after config key '$key'.")
+        }
+        val defaultExpr = expression()
+        consumeStatementEnd()
+        return Stmt.ConfigEntry(key, defaultExpr, keyToken.line)
+    }
 
     // =========================================================================
     // TOKEN STREAM NAVIGATION
