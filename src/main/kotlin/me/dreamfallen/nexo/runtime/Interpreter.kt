@@ -320,34 +320,48 @@ class Interpreter(
                 }
                 var elapsedTicks = 0L
                 val capturedEnv = Environment(env)
-                var taskId = -1
+                val taskHolder = object {
+                    @Volatile
+                    var id: Int = -1
+                }
+
                 val task = Bukkit.getScheduler().runTaskTimer(plugin, Runnable {
                     elapsedTicks += intervalTicks
                     if (maxTicks != null && elapsedTicks > maxTicks) {
-                        if (taskId != -1) Bukkit.getScheduler().cancelTask(taskId)
+                        if (taskHolder.id != -1) Bukkit.getScheduler().cancelTask(taskHolder.id)
                         return@Runnable
                     }
 
-                    if (stmt.whileCondition != null &&
-                        !evaluate(stmt.whileCondition, capturedEnv).isTruthy()
-                    ) {
-                        if (taskId != -1) Bukkit.getScheduler().cancelTask(taskId)
-                        return@Runnable
+                    if (stmt.whileCondition != null) {
+                        val condMet = try {
+                            evaluate(stmt.whileCondition, capturedEnv).isTruthy()
+                        } catch (e: Exception) {
+                            if (taskHolder.id != -1) Bukkit.getScheduler().cancelTask(taskHolder.id)
+                            plugin.logger.warning(
+                                "[Nexo:${scriptContext.scriptName}] Error evaluating every-while condition (line ${stmt.line}): ${e.message}"
+                            )
+                            return@Runnable
+                        }
+                        if (!condMet) {
+                            if (taskHolder.id != -1) Bukkit.getScheduler().cancelTask(taskHolder.id)
+                            return@Runnable
+                        }
                     }
 
                     try {
                         execute(stmt.body, capturedEnv)
                     } catch (_: BreakSignal) {
-                        if (taskId != -1) Bukkit.getScheduler().cancelTask(taskId)
+                        if (taskHolder.id != -1) Bukkit.getScheduler().cancelTask(taskHolder.id)
                     } catch (e: Exception) {
                         plugin.logger.warning(
-                            "[Nexo:${scriptContext.scriptName}] Error in every-timer: ${e.message}"
+                            "[Nexo:${scriptContext.scriptName}] Error in every-timer (line ${stmt.line}): ${e.message}"
                         )
                     }
                 }, intervalTicks, intervalTicks)
-                taskId = task.taskId
-                scriptContext.trackTask(taskId)
-            } 
+
+                taskHolder.id = task.taskId
+                scriptContext.trackTask(task.taskId)
+            }
 
             is Stmt.Async -> {
                 val capturedEnv = Environment(env)
