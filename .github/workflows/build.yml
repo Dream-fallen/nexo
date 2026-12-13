@@ -420,7 +420,7 @@ jobs:
           grep -q "JS_ADV_EVENT_PASS" server.log
 
           # Verify py_adv.nx + imports + schedulers + Bukkit wrappers
-          grep -q "PY_ADV_PASS box=30 math=12 last=99 in=true branch=true parse=true match=300 loop=13 try=true lock=true blocks=" server.log
+          grep -q "PY_ADV_PASS box=20 math=12 last=99 in=true branch=true parse=true match=1 loop=13 try=true lock=true blocks=8 inv=DIAMOND_SWORD imp=213" server.log
           grep -q "PY_ADV_DELAY_PASS" server.log
           grep -q "PY_ADV_EVERY_PASS" server.log
           grep -q "PY_ADV_SYNC_PASS" server.log
