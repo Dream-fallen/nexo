@@ -4,8 +4,8 @@ version: '${version}'
 main: me.dreamfallen.nexo.NexoPlugin
 api-version: '1.20.6'
 load: STARTUP
-authors: [ Dream-fallen ]
-website: https://github.com
+authors: [ Dreamfallen ]
+website: https://github.com/Dream-fallen/nexo
 description: Modern Python & JavaScript scripting engine for Spigot & Paper servers.
 
 softdepend:
