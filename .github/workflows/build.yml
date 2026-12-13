@@ -348,6 +348,7 @@ jobs:
           let w = world("world")
           let block_count = 0
           let ent_count = 0
+          let inv = null
           if w != null:
               let loc1 = location(w, 0, 64, 0)
               let loc2 = loc1.add(1, 1, 1)
@@ -358,7 +359,7 @@ jobs:
                   ent_count += 1
               let sword = item("DIAMOND_SWORD", 1, name="&bTest Blade", lore=["Line 1"])
               sword.add_enchant("sharpness", 5)
-              let inv = inventory(3, title="&6Test Chest")
+              inv = inventory(3, title="&6Test Chest")
               inv.set_item(0, sword)
               let bar = bossbar("&dTest Bar", color="BLUE", style="SOLID", progress=0.5)
               bar.remove_all()
@@ -376,7 +377,8 @@ jobs:
               sync:
                   log("PY_ADV_SYNC_PASS")
 
-          log("PY_ADV_PASS box=" + box.value + " math=" + math_res + " last=" + list_demo[-1] + " in=" + has_twenty + " branch=" + branch_ok + " parse=" + parse_ok + " match=" + match_res + " loop=" + loop_sum + " try=" + try_ok + " lock=" + lock_ok + " blocks=" + block_count + " inv=" + inv.get_item(0).type + " imp=" + imported_val)
+          let inv_item = (inv != null) ? inv.get_item(0).type : "NONE"
+          log("PY_ADV_PASS box=" + box.value + " math=" + math_res + " last=" + list_demo[-1] + " in=" + has_twenty + " branch=" + branch_ok + " parse=" + parse_ok + " match=" + match_res + " loop=" + loop_sum + " try=" + try_ok + " lock=" + lock_ok + " blocks=" + block_count + " inv=" + inv_item + " imp=" + imported_val)
           EOF
 
           touch server.log
