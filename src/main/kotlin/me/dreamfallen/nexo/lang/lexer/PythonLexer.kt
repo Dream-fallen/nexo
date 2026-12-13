@@ -207,6 +207,29 @@ class PythonLexer(private val source: String) {
         addToken(type, literal)
     }
 
+    private fun scanFString(quote: Char) {
+        val sb = StringBuilder()
+        val startLine = line
+        val startCol = column() - 2
+
+        while (!isAtEnd() && peek() != quote) {
+            val ch = advance()
+            if (ch == '\n') {
+                throw LexException("Unterminated f-string literal", startLine, startCol)
+            } else if (ch == '\\' && !isAtEnd()) {
+                sb.append(LexerUtils.unescapeChar(advance()))
+            } else {
+                sb.append(ch)
+            }
+        }
+
+        if (isAtEnd()) {
+            throw LexException("Unterminated f-string literal", startLine, startCol)
+        }
+        advance() // closing quote
+        addToken(FSTRING, sb.toString())
+    }
+
     private fun isAtEnd(): Boolean = current >= source.length
     private fun advance(): Char = source[current++]
     private fun peek(): Char = if (isAtEnd()) '\u0000' else source[current]
