@@ -906,6 +906,7 @@ class Parser(
     }
 
     private fun parseConfigEntry(): Stmt.ConfigEntry {
+        match(LET, VAR, CONST)
         val keyToken = consumeStringOrIdent("Expected config key.")
         val key = if (keyToken.type == STRING) keyToken.literal as String else keyToken.lexeme
         if (!match(EQUAL, COLON)) {
