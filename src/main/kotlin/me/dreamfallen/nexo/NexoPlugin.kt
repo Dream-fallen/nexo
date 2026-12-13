@@ -215,7 +215,7 @@ class NexoPlugin : JavaPlugin() {
                 val ctxMap = NexoValue.MapVal(
                     linkedMapOf(
                         "sender" to this@NexoPlugin.objectBindings.wrap(sender),
-                        "player" to (sender as? Player)?.let { this@NexoPlugin.objectBindings.wrap(it) } ?: NexoValue.Null,
+                        "player" to ((sender as? Player)?.let { this@NexoPlugin.objectBindings.wrap(it) } ?: NexoValue.Null),
                         "args" to NexoValue.ListVal(args.map { NexoValue.Str(it) }.toMutableList()),
                         "label" to NexoValue.Str(commandLabel)
                     )
