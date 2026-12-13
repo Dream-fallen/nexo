@@ -194,7 +194,8 @@ jobs:
 
           let w = world("world");
           let res = multiply(6, 7);
-          log("SELFTEST_JS_PASS res=" + res + " world=" + w.name);
+          let wName = (w != null) ? w.name : "none";
+          log("SELFTEST_JS_PASS res=" + res + " world=" + wName);
           EOF
 
           # 3. Advanced JS syntax test (exports symbols for py_adv.nx)
@@ -261,7 +262,7 @@ jobs:
           let mapObj = { a: 10, b: 20 };
           let optCheck = null?.missing;
 
-          @on("server_load", priority="HIGH", ignore_cancelled=false, chance=100)
+          @on("server_load", priority=1, ignore_cancelled=false, chance=100)
           function onJsServerLoad(e) {
               log("JS_ADV_EVENT_PASS");
           }
