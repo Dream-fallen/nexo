@@ -195,7 +195,7 @@ class PythonLexer(private val source: String) {
         // Handle Python f-strings: f"..." or f'...'
         if ((text == "f" || text == "F") && (peek() == '"' || peek() == '\'')) {
             val quote = advance()
-            scanString(quote)
+            scanFString(quote)
             return
         }
         val type = LexerUtils.KEYWORDS[text] ?: IDENTIFIER
