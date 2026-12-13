@@ -18,7 +18,7 @@ enum class TokenType {
     QUESTION, // ? (nullable types / optional chaining)
 
     // Literals & Identifiers
-    IDENTIFIER, STRING, NUMBER, BOOLEAN, NULL,
+    IDENTIFIER, STRING, FSTRING, NUMBER, BOOLEAN, NULL,
 
     // Header & Module Keywords
     USING, PY, JS,
