@@ -1,19 +1,24 @@
 // Main JavaPlugin entry point and /nexo command
 package me.dreamfallen.nexo
-
 import me.dreamfallen.nexo.bukkit.EventBridge
 import me.dreamfallen.nexo.bukkit.ObjectBindings
+import me.dreamfallen.nexo.lang.ast.Expr
+import me.dreamfallen.nexo.lang.ast.Stmt
 import me.dreamfallen.nexo.lang.parser.ParseException
 import me.dreamfallen.nexo.modules.CoreModule
 import me.dreamfallen.nexo.modules.ModuleRegistry
 import me.dreamfallen.nexo.runtime.Environment
 import me.dreamfallen.nexo.runtime.Interpreter
 import me.dreamfallen.nexo.runtime.NexoValue
+import me.dreamfallen.nexo.runtime.ScriptContext
 import me.dreamfallen.nexo.runtime.ScriptManager
-import me.dreamfallen.nexo.lang.ast.Stmt
+import org.bukkit.Bukkit
 import org.bukkit.ChatColor
 import org.bukkit.command.Command
+import org.bukkit.command.CommandMap
 import org.bukkit.command.CommandSender
+import org.bukkit.command.SimpleCommandMap
+import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 
