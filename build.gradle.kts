@@ -14,7 +14,7 @@ repositories {
 
 dependencies {
     compileOnly("org.spigotmc:spigot-api:1.20.6-R0.1-SNAPSHOT")
-    implementation("org.joml:joml:1.10.5")
+    implementation("org.joml:joml:1.10.9")
 }
 
 kotlin {
